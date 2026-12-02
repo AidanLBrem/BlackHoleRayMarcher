@@ -225,7 +225,11 @@ void FinishMetricRay(uint slot, ray r, uint result)
     InterlockedAdd(pixelAccum[pixel].b,packed.b);
 }
 
-uint MarchExoticMetric(int index, ray rayIn, out ray rayOut, out HitInfo hitOut)
+int observerWormholeIndex;
+float observerWormholeQ;
+float3 observerWormholeRadial;
+int observerPrimaryBounce;
+uint MarchExoticMetric(int index, ray rayIn, out ray rayOut, out HitInfo hitOut, bool observerStart)
 {
     rayOut = rayIn;
     hitOut = (HitInfo)0;
@@ -244,7 +248,8 @@ uint MarchExoticMetric(int index, ray rayIn, out ray rayOut, out HitInfo hitOut)
         // trajectory from a world point inside the excised sphere.
         if(length(rayIn.position-m.centerRadius.xyz)<m.centerRadius.w-1e-5)
             return GEODISC_UNRESOLVED;
-        InitEllis(m,rayIn,e);
+        if(observerStart) InitEllisObserver(m,rayIn,observerWormholeQ,observerWormholeRadial,e);
+        else InitEllis(m,rayIn,e);
     }
     float3 oldPos=rayIn.position;
     [loop] for(int i=0;i<(int)m.settings.z;i++)
@@ -372,12 +377,13 @@ void Main(uint3 id : SV_DispatchThreadID)
 
     for (int i = 0; i < (numExoticMetrics > 0 ? 12 : MAX_CYCLES); i++)
     {
-        int exoticIndex = InsideExoticMetric(r.position,r.direction);
+        bool observerStart = i == 0 && observerPrimaryBounce != 0 && observerWormholeIndex >= 0;
+        int exoticIndex = observerStart ? observerWormholeIndex : InsideExoticMetric(r.position,r.direction);
         if (exoticIndex >= 0)
         {
             ray marchedRay;
             HitInfo marchedHit;
-            uint result=MarchExoticMetric(exoticIndex,r,marchedRay,marchedHit);
+            uint result=MarchExoticMetric(exoticIndex,r,marchedRay,marchedHit,observerStart);
             main_rays[slot]=marchedRay;
             if(result==GEODISC_HIT_REFLECTION)
             {
@@ -538,12 +544,13 @@ void Main(uint3 id : SV_DispatchThreadID)
     [loop]
     for (int i = 0; i < (numExoticMetrics > 0 ? 12 : MAX_CYCLES); i++)
     {
-        int exoticIndex = InsideExoticMetric(r.position,r.direction);
+        bool observerStart = i == 0 && observerPrimaryBounce != 0 && observerWormholeIndex >= 0;
+        int exoticIndex = observerStart ? observerWormholeIndex : InsideExoticMetric(r.position,r.direction);
         if (exoticIndex >= 0)
         {
             ray marchedRay;
             HitInfo marchedHit;
-            uint result=MarchExoticMetric(exoticIndex,r,marchedRay,marchedHit);
+            uint result=MarchExoticMetric(exoticIndex,r,marchedRay,marchedHit,observerStart);
             main_rays[slot]=marchedRay;
             if(result==GEODISC_HIT_REFLECTION)
             {
