@@ -1121,7 +1121,7 @@ public class RayTracingManager : MonoBehaviour
             blackHoles[i] = new BlackHole()
             {
                 position = blackHoleObjects[i].transform.position,
-                radius = blackHoleObjects[i].transform.localScale.x * 0.5f,
+                radius = blackHoleObjects[i].SchwarzschildRadius,
                 blackHoleSOIMultiplier = blackHoleObjects[i].blackHoleSOIMultiplier,
             };
 

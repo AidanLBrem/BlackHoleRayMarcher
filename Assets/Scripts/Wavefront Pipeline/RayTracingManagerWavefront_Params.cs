@@ -97,7 +97,7 @@ public partial class RayTracingManagerWavefront
                 cachedBlackHoles[i] = new BlackHole
                 {
                     position               = cachedBlackHoleObjects[i].transform.position,
-                    radius                 = cachedBlackHoleObjects[i].transform.localScale.x * 0.5f,
+                    radius                 = cachedBlackHoleObjects[i].SchwarzschildRadius,
                     blackHoleSOIMultiplier = cachedBlackHoleObjects[i].blackHoleSOIMultiplier,
                 };
 
@@ -115,7 +115,7 @@ public partial class RayTracingManagerWavefront
             for (int i = 0; i < cachedBlackHoleObjects.Length; i++)
             {
                 cachedBlackHoles[i].position = cachedBlackHoleObjects[i].transform.position;
-                cachedBlackHoles[i].radius   = cachedBlackHoleObjects[i].transform.localScale.x * 0.5f;
+                cachedBlackHoles[i].radius   = cachedBlackHoleObjects[i].SchwarzschildRadius;
             }
         }
 
