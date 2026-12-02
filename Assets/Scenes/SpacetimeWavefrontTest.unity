@@ -270,6 +270,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 107245e32cc36644b8441932ef695a38, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FlyCamera
+  metricAwareFlight: 1
+  lightSpeed: 100
   acceleration: 8
   accSprintMultiplier: 4
   lookSensitivity: 1
@@ -1154,7 +1156,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 0}
   m_AnchoredPosition: {x: 12, y: 10}
-  m_SizeDelta: {x: -24, y: 80}
+  m_SizeDelta: {x: -24, y: 100}
   m_Pivot: {x: 0, y: 0}
 --- !u!114 &1875486903
 MonoBehaviour:
