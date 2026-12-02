@@ -99,7 +99,12 @@ public class TimeDilationDisplay : MonoBehaviour
         {
             string region = flight.HasWormholeState
                 ? flight.CurrentWormhole.name + (flight.FarSide ? " (far side)" : " (near side)")
-                : "Exterior";
+                : flight.FlightRegion;
+            if (!flight.ClockValid)
+            {
+                label.text = $"{region}\nExterior clock unavailable at horizon";
+                return;
+            }
             double rateMoving = flight.CurrentLapse / flight.Gamma;
             label.text = $"{region} | Radial stretch: {flight.CurrentStretch:G5}x\n" +
                 $"Clock: {rateMoving:G5} ship s / distant s | Gamma: {flight.Gamma:F3}\n" +
