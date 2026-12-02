@@ -14,6 +14,7 @@ Shader "BlackHoleRayMarcher/Demo/Ellis Wormhole"
 
             float _ObserverDistance; // Signed proper distance, in throat radii b.
             float _Aspect;
+            int _StepLimit;
             float3 _Profile; // log10 lapse at throat, log10 lapse at shell, shell distance
 
             // Cubic interpolation in log lapse; both ends approach exactly N = 1.
@@ -59,7 +60,7 @@ Shader "BlackHoleRayMarcher/Demo/Ellis Wormhole"
                 float phi = 0.0;
                 const float infinityAngle = 1.570796327;
 
-                [loop] for (int i = 0; i < 768; i++)
+                [loop] for (int i = 0; i < _StepLimit; i++)
                 {
                     float h = 0.045 / max(1.0, B*profile.x);
                     // Resolve the log-lapse gradient in proper distance, especially at a slow shell.
