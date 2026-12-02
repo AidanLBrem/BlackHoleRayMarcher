@@ -4,7 +4,7 @@ public sealed class SpacetimeComparison : MonoBehaviour
 {
     [SerializeField] private Shader kerrShader;
     [SerializeField] private Shader wormholeShader;
-    [SerializeField, Range(-20f, 20f)] private float spin = 0.9f;
+    [SerializeField] private float spin = 0.9f;
     [SerializeField, Range(3f, 18f)] private float observerRadius = 14f;
     [SerializeField, Range(-5f, 5f)] private float throatDistance = 2.4f;
 
@@ -15,7 +15,15 @@ public sealed class SpacetimeComparison : MonoBehaviour
     [SerializeField, Min(0.01f)] private float lightSpeed = 100f;
     private WormholeClocks clocks;
     private bool timing;
-    private bool extendedSpin;
+    private const int MinSteps = 16;
+    private const int MaxSteps = 4096;
+    [SerializeField, Range(MinSteps, MaxSteps)] private int kerrStepLimit = 448;
+    [SerializeField, Range(MinSteps, MaxSteps)] private int wormholeStepLimit = 768;
+
+    private void OnValidate()
+    {
+        spin = Mathf.Clamp(spin, -1f, 1f);
+    }
 
     private double Lapse(float distance) =>
         WormholeClocks.Lapse(distance, shellDistance, logThroatRate, logShellRate);
@@ -32,7 +40,7 @@ public sealed class SpacetimeComparison : MonoBehaviour
 
     private void Awake()
     {
-        extendedSpin = Mathf.Abs(spin) > 1f;
+        spin = Mathf.Clamp(spin, -1f, 1f);
         flyCamera = GetComponent<FlyCamera>();
         previousPosition = transform.position;
         kerrCenter = transform.position + transform.forward * observerRadius;
@@ -113,8 +121,8 @@ public sealed class SpacetimeComparison : MonoBehaviour
     {
         GUI.BeginGroup(panel);
         float w = panel.width;
-        GUI.Label(new Rect(0, 0, w, 28), isKerr ? (Mathf.Abs(spin) > 1f ? "Super-extremal Kerr" : "Kerr black hole") : "Ellis wormhole", title);
-        float viewHeight = Mathf.Max(1f, panel.height - (isKerr ? 165f : 258f));
+        GUI.Label(new Rect(0, 0, w, 28), isKerr ? "Kerr black hole" : "Ellis wormhole", title);
+        float viewHeight = Mathf.Max(1f, panel.height - (isKerr ? 165f : 282f));
         Rect image = new Rect(0, 32, w, viewHeight);
         if (Event.current.type == EventType.MouseDown && Event.current.button == 0 &&
             image.Contains(Event.current.mousePosition) && flyCamera != null)
@@ -126,12 +134,14 @@ public sealed class SpacetimeComparison : MonoBehaviour
         float y = image.yMax + 4;
         if (isKerr)
         {
-            float limit = extendedSpin ? 20f : 1f;
-            spin = Slider(w, y, $"Spin  {spin:F3}", spin, -limit, limit);
-            extendedSpin = GUI.Toggle(new Rect(0, y + 88, 130, 24), extendedSpin, "Extended ±20");
-            if (!extendedSpin) spin = Mathf.Clamp(spin, -1f, 1f);
-            if (Mathf.Abs(spin) > 1f)
-                GUI.Label(new Rect(130, y + 88, w - 130, 40), "No horizon · copper = inner cutoff", readout);
+            // Logarithmic in the gap to extremality: equal travel gives finer
+            // changes near either endpoint. Normalization includes exactly ±1.
+            const double scale = 0.9999;
+            float position = (float)(Mathf.Sign(spin) * -System.Math.Log10(1.0 - scale*Mathf.Abs(spin)) / 4.0);
+            float selected = Slider(w, y, $"Spin  {spin:F6}", position, -1f, 1f);
+            if (selected != position)
+                spin = (float)(Mathf.Sign(selected) * (1.0 - System.Math.Pow(10.0, -4.0*Mathf.Abs(selected))) / scale);
+            kerrStepLimit = StepSlider(w, y + 90, kerrStepLimit);
             Vector3 offset = transform.position - kerrCenter;
             float r = offset.magnitude;
             Vector3 radial = r > 0f ? offset / r : -transform.forward;
@@ -145,11 +155,9 @@ public sealed class SpacetimeComparison : MonoBehaviour
             if (GUI.Button(new Rect(w - 74, y + 53, 74, 24), "Zero spin")) spin = 0f;
 
             float a2 = spin*spin;
-            bool hasHorizon = a2 <= 1f;
-            float innerRadius = hasHorizon ? 1f + Mathf.Sqrt(Mathf.Max(0f, 1f-a2)) : 0.25f;
-            bool exterior = r > innerRadius;
-            string clock = hasHorizon ? "At or inside horizon" : "Inside model cutoff";
-            if (exterior)
+            float horizon = 1f + Mathf.Sqrt(Mathf.Max(0f, 1f-a2));
+            string clock = "At or inside horizon";
+            if (r > horizon)
             {
                 float sigma = r*r + a2*radial.y*radial.y;
                 float delta = r*r - 2*r + a2;
@@ -157,7 +165,7 @@ public sealed class SpacetimeComparison : MonoBehaviour
                 clock = $"{Mathf.Sqrt(sigma*delta/A):F4} local s / distant s";
             }
             GUI.Label(new Rect(0, y + 51, w - 152, 44), $"Clock (ZAMO)\n{clock}", readout);
-            kerr.Draw(image, spin, r, true, radial, transform.rotation);
+            kerr.Draw(image, spin, r, true, radial, transform.rotation, kerrStepLimit);
         }
         else
         {
@@ -184,10 +192,16 @@ public sealed class SpacetimeComparison : MonoBehaviour
             GUI.Label(new Rect(0, y + 173, w, 22), $"Ship {clocks.ShipSeconds:N2} s    Outside {clocks.OutsideSeconds:N2} s", readout);
             if (GUI.Button(new Rect(0, y + 195, third, 22), "At throat")) throatDistance = 0f;
             GUI.Label(new Rect(third + 4, y + 195, w - third - 4, 23), "Gray: no escape resolved", readout);
+            wormholeStepLimit = StepSlider(w, y + 220, wormholeStepLimit);
             wormhole.Draw(image, throatDistance, 0f, false, wormholeRadial, wormholeFrame * transform.rotation,
-                          new Vector3(logThroatRate, logShellRate, shellDistance));
+                          wormholeStepLimit, new Vector3(logThroatRate, logShellRate, shellDistance));
         }
         GUI.EndGroup();
+    }
+
+    private int StepSlider(float width, float y, int steps)
+    {
+        return Mathf.RoundToInt(Slider(width, y, $"Ray steps  {steps}", steps, MinSteps, MaxSteps));
     }
 
     private float Slider(float width, float y, string label, float value, float min, float max)
@@ -204,6 +218,7 @@ public sealed class SpacetimeComparison : MonoBehaviour
         private RenderTexture target;
         private Vector2 lastSettings;
         private float lastAspect;
+        private int lastStepLimit;
         private Vector3 lastProfile;
         private Vector3 lastRadial;
         private Quaternion lastRotation;
@@ -214,7 +229,7 @@ public sealed class SpacetimeComparison : MonoBehaviour
                 material = new Material(shader);
         }
 
-        public void Draw(Rect rect, float first, float second, bool isKerr, Vector3 radial, Quaternion rotation, Vector3 profile = default)
+        public void Draw(Rect rect, float first, float second, bool isKerr, Vector3 radial, Quaternion rotation, int stepLimit, Vector3 profile = default)
         {
             if (material == null)
             {
@@ -236,8 +251,10 @@ public sealed class SpacetimeComparison : MonoBehaviour
             float aspect = rect.width / rect.height;
             Vector2 settings = new Vector2(first, second);
             if (resized || !target.IsCreated() || lastSettings != settings || lastAspect != aspect ||
-                lastRadial != radial || lastRotation != rotation || lastProfile != profile)
+                lastRadial != radial || lastRotation != rotation || lastProfile != profile || lastStepLimit != stepLimit)
             {
+                material.SetInteger("_StepLimit", stepLimit);
+                lastStepLimit = stepLimit;
                 lastRotation = rotation;
                 lastRadial = radial;
                 material.SetMatrix("_ViewRotation", Matrix4x4.Rotate(rotation));

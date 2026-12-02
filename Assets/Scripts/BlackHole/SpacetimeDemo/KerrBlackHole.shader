@@ -14,6 +14,7 @@ Shader "BlackHoleRayMarcher/Demo/Kerr Black Hole"
 
             float _Spin;
             float _Aspect;
+            int _StepLimit;
             float4x4 _ViewRotation;
             float3 _ObserverRadial;
             float _ObserverRadius; // Boyer-Lindquist radius, in M = GM/c².
@@ -40,15 +41,13 @@ Shader "BlackHoleRayMarcher/Demo/Kerr Black Hole"
                 float3 n = normalize(_ObserverRadial * float3(1, 1, -1));
                 float radialSpeed = dot(view, n);
                 // Following light backwards is equivalent to a future ray with reversed spin.
-                float a = -_Spin;
+                float a = -clamp(_Spin, -1.0, 1.0);
                 float a2 = a*a;
                 float r = _ObserverRadius;
                 float delta = r*r - 2.0*r + a2;
-                bool hasHorizon = a2 <= 1.0;
-                // The positive-r demo ends at an artificial inner boundary for super-extremal Kerr.
-                float innerRadius = hasHorizon ? 1.0 + sqrt(max(0.0, 1.0-a2)) : 0.25;
-                float4 innerColor = hasHorizon ? float4(0.001, 0.002, 0.004, 1) : float4(0.35, 0.08, 0.025, 1);
-                if (r <= innerRadius) return innerColor;
+                float horizon = 1.0 + sqrt(max(0.0, 1.0-a2));
+                const float4 captured = float4(0.001, 0.002, 0.004, 1);
+                if (r <= horizon) return captured;
                 float sinTheta = length(n.xz);
                 float3 east = sinTheta > 1e-7 ? float3(n.z, 0, -n.x)/sinTheta : float3(1, 0, 0);
                 float3 north = cross(n, east);
@@ -66,20 +65,20 @@ Shader "BlackHoleRayMarcher/Demo/Kerr Black Hole"
                 float quadratic = a2 - L*L - Q;
                 float cubic = (L-a)*(L-a) + Q;
                 float quartic = a2*Q;
-                float innerU = 1.0/innerRadius;
+                float horizonU = 1.0/horizon;
 
                 // Integrate in energy-normalized Mino time using u = 1/r.
                 float u = 1.0/r;
                 float du = -sqrt(sigma*delta)*radialSpeed/(r*r*energy);
                 float twist = 0.0;
                 float baseStep = 0.04/max(1.0, max(abs(a), length(velocity)));
-                [loop] for (int i = 0; i < 448; i++)
+                [loop] for (int i = 0; i < _StepLimit; i++)
                 {
                     float stiffness = abs(quadratic) + 6.0*u*(cubic + quartic*u);
                     float h = min(baseStep, 0.07/sqrt(max(1.0, stiffness)));
                     float halfDu = du + 0.5*h*RadialAcceleration(u, quadratic, cubic, quartic);
                     float nextU = u + h*halfDu;
-                    if (nextU >= innerU) return innerColor;
+                    if (nextU >= horizonU) return captured;
 
                     // Stop precisely at infinity, including the final angular increment.
                     float stepSize = nextU <= 0.0 ? h*u/(u-nextU) : h;

@@ -99,6 +99,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SpacetimeComparison
   kerrShader: {fileID: 4800000, guid: e985d1434046466d85da164af3a45f18, type: 3}
   wormholeShader: {fileID: 4800000, guid: 3651116c99804766817bcbf9195eae69, type: 3}
+  kerrStepLimit: 448
+  wormholeStepLimit: 768
   spin: 0.9
   observerRadius: 14
   throatDistance: 2.4
