@@ -465,6 +465,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a887222dfb704a09b26f07597bd05d22, type: 3}
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::RayTracedEllisWormhole
+  spatialShapeExponent: 2
+  logThroatStretch: 0
+  logShellStretch: 0
+  stretchShellDistance: 1
   logThroatRate: 0
   logShellRate: 0
   shellDistance: 1
