@@ -41,6 +41,24 @@ public partial class RayTracingManagerWavefront
     void UpdateAtmosphereParams() { }
     void UpdateCameraParams(Camera camera)
     {
+        var flight = camera.GetComponent<FlyCamera>();
+        int observerIndex = -1;
+        if (flight != null && flight.HasWormholeState)
+        {
+            var ellis = RayTracedEllisWormhole.Active;
+            for (int i = 0; i < ellis.Count; i++)
+                if (ellis[i] == flight.CurrentWormhole)
+                    observerIndex = RayTracedKerrBlackHole.Active.Count + i;
+        }
+        if (classifyCompute != null)
+        {
+            classifyCompute.SetInt("observerWormholeIndex", observerIndex);
+            classifyCompute.SetFloat("observerWormholeQ", observerIndex >= 0 ? (float)flight.SignedCoordinate : 0f);
+            classifyCompute.SetVector("observerWormholeRadial", observerIndex >= 0 ? flight.WormholeRadial : Vector3.forward);
+        }
+        if (initCompute != null) initCompute.SetInt("metricCameraActive", observerIndex >= 0 ? 1 : 0);
+        if (observerIndex >= 0) numRenderedFrames = 0; // signed coordinate can change without a representable world position
+
         float planeHeight = camera.nearClipPlane * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) * 2f;
         float planeWidth  = planeHeight * camera.aspect;
 
