@@ -8,29 +8,80 @@ public class TimeDilationDisplay : MonoBehaviour
 
     private void Awake() => label = GetComponent<TextMeshProUGUI>();
 
-    // Proper time per second at infinity for a stationary observer in a
-    // Schwarzschild field. A stationary observer only exists outside the horizon.
+    // Reference observer rates, not the proper time of a moving camera.
     public static bool TryGetClockRate(Vector3 position, out float rate)
-    {
-        float strongestRatio = 0f;
-        var holes = RayTracedBlackHole.Active;
-        for (int i = 0; i < holes.Count; i++)
-        {
-            var hole = holes[i];
-            float radius = hole.SchwarzschildRadius;
-            if (radius <= 0f) continue;
+        => TryGetClockRate(position, out rate, out _, out _);
 
-            float distance = Vector3.Distance(position, hole.transform.position);
-            if (distance <= radius)
+    private static void SelectRate(float candidate, string name, ref float rate, ref string source)
+    {
+        // Select the largest multiplicative departure from flat time, including
+        // sped-up Ellis clocks. Do not multiply unrelated metric lapses.
+        if (source == null || Mathf.Abs(Mathf.Log(Mathf.Max(candidate, 1e-20f))) >
+                              Mathf.Abs(Mathf.Log(Mathf.Max(rate, 1e-20f))))
+        {
+            rate = candidate;
+            source = name;
+        }
+    }
+
+    public static bool TryGetClockRate(Vector3 position, out float rate, out string source, out string reason)
+    {
+        rate = 1f;
+        source = null;
+        reason = null;
+        foreach (var hole in RayTracedBlackHole.Active)
+        {
+            float rs = hole.SchwarzschildRadius;
+            if (rs <= 0f) continue;
+            float r = Vector3.Distance(position, hole.transform.position);
+            if (r <= rs)
             {
                 rate = 0f;
+                source = hole.name;
+                reason = "At or inside horizon";
                 return false;
             }
-
-            strongestRatio = Mathf.Max(strongestRatio, radius / distance);
+            SelectRate(Mathf.Sqrt(1f - rs/r), hole.name + " (stationary)", ref rate, ref source);
         }
 
-        rate = Mathf.Sqrt(1f - strongestRatio);
+        foreach (var hole in RayTracedKerrBlackHole.Active)
+        {
+            Vector3 local = Quaternion.Inverse(hole.transform.rotation) *
+                            (position - hole.transform.position) / hole.GravitationalRadius;
+            float r = local.magnitude;
+            float a = Mathf.Clamp(hole.spin, -1f, 1f);
+            float a2 = a*a;
+            float horizon = 1f + Mathf.Sqrt(Mathf.Max(0f, 1f-a2));
+            if (r <= horizon)
+            {
+                rate = 0f;
+                source = hole.name;
+                reason = "At or inside horizon";
+                return false;
+            }
+            float cosTheta = local.y/r;
+            float sigma = r*r + a2*cosTheta*cosTheta;
+            float delta = (r-horizon)*(r-(2f-horizon));
+            float A = (r*r+a2)*sigma + 2f*r*a2*(1f-cosTheta*cosTheta);
+            SelectRate(Mathf.Sqrt(Mathf.Max(0f, sigma*delta/A)),
+                       hole.name + " (ZAMO)", ref rate, ref source);
+        }
+
+        foreach (var hole in RayTracedEllisWormhole.Active)
+        {
+            double r = Vector3.Distance(position, hole.transform.position)/hole.ThroatRadius;
+            if (r < 1.0 - 1e-5)
+            {
+                rate = 0f;
+                source = hole.name;
+                reason = "Outside valid near-side chart";
+                return false;
+            }
+            double l = System.Math.Sqrt(System.Math.Max(0.0, r*r-1.0));
+            float lapse = (float)WormholeClocks.Lapse(l, Mathf.Clamp(hole.shellDistance, 0.25f, 5f),
+                hole.logThroatRate, hole.logShellRate);
+            SelectRate(lapse, hole.name + " (stationary)", ref rate, ref source);
+        }
         return true;
     }
 
@@ -43,15 +94,16 @@ public class TimeDilationDisplay : MonoBehaviour
             return;
         }
 
-        if (!TryGetClockRate(observer.transform.position, out float rate))
+        if (!TryGetClockRate(observer.transform.position, out float rate, out string source, out string reason))
         {
-            label.text = "Time dilation: At or inside horizon\nNo stationary clock";
+            label.text = $"Time dilation: {source}\n{reason}";
             return;
         }
 
-        string format = RayTracedBlackHole.Active.Count > 1
-            ? "Time dilation (strongest hole)\n{0:0.0000} local s / distant s"
-            : "Time dilation\n{0:0.0000} local s / distant s";
-        label.SetText(format, rate);
+        int count = RayTracedBlackHole.Active.Count + RayTracedKerrBlackHole.Active.Count +
+                    RayTracedEllisWormhole.Active.Count;
+        string heading = count > 1 ? "Time dilation (strongest deviation)" : "Time dilation";
+        if (source != null) heading += ": " + source;
+        label.text = $"{heading}\n{rate:G5} local s / distant s  |  {1.0/rate:G5} distant s / local s";
     }
 }
