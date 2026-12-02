@@ -4,13 +4,9 @@ public sealed class SpacetimeComparison : MonoBehaviour
 {
     [SerializeField] private Shader kerrShader;
     [SerializeField] private Shader wormholeShader;
-    [SerializeField] private float spin = 0.9f;
     [SerializeField, Range(3f, 18f)] private float observerRadius = 14f;
     [SerializeField, Range(-5f, 5f)] private float throatDistance = 2.4f;
 
-    [SerializeField, Range(-3f, 1f)] private float logThroatRate;
-    [SerializeField, Range(-3f, 1f)] private float logShellRate;
-    [SerializeField, Range(0.25f, 5f)] private float shellDistance = 1f;
     [Tooltip("Speed of light in throat radii per ship second, for the flight clock experiment.")]
     [SerializeField, Min(0.01f)] private float lightSpeed = 100f;
     private WormholeClocks clocks;
@@ -20,10 +16,6 @@ public sealed class SpacetimeComparison : MonoBehaviour
     [SerializeField, Range(MinSteps, MaxSteps)] private int kerrStepLimit = 448;
     [SerializeField, Range(MinSteps, MaxSteps)] private int wormholeStepLimit = 768;
 
-    private void OnValidate()
-    {
-        spin = Mathf.Clamp(spin, -1f, 1f);
-    }
 
     private double Lapse(float distance) =>
         WormholeClocks.Lapse(distance, shellDistance, logThroatRate, logShellRate);
@@ -33,11 +25,15 @@ public sealed class SpacetimeComparison : MonoBehaviour
     private FlyCamera flyCamera;
     [SerializeField] private Transform kerrObject;
     [SerializeField] private Transform wormholeObject;
-    [SerializeField, Min(0.01f)] private float kerrSize = 1f;
-    [SerializeField, Min(0.01f)] private float wormholeSize = 1f;
+    private RayTracedKerrBlackHole kerrPrimitive;
+    private RayTracedEllisWormhole wormholePrimitive;
+    private float spin { get => kerrPrimitive.spin; set => kerrPrimitive.spin = Mathf.Clamp(value, -1f, 1f); }
+    private float logThroatRate { get => wormholePrimitive.logThroatRate; set => wormholePrimitive.logThroatRate = value; }
+    private float logShellRate { get => wormholePrimitive.logShellRate; set => wormholePrimitive.logShellRate = value; }
+    private float shellDistance { get => wormholePrimitive.shellDistance; set => wormholePrimitive.shellDistance = value; }
     private Vector3 kerrCenter => kerrObject.position;
-    private float KerrSize => Mathf.Max(0.01f, kerrSize * Mathf.Abs(kerrObject.lossyScale.x));
-    private float WormholeSize => Mathf.Max(0.01f, wormholeSize * Mathf.Abs(wormholeObject.lossyScale.x));
+    private float KerrSize => kerrPrimitive.GravitationalRadius;
+    private float WormholeSize => wormholePrimitive.ThroatRadius;
     private Vector3 lastWormholeCenter;
     private float lastWormholeSize;
 
@@ -59,19 +55,6 @@ public sealed class SpacetimeComparison : MonoBehaviour
         lastWormholeSize = WormholeSize;
     }
 
-    private void OnDrawGizmos()
-    {
-        if (kerrObject != null)
-        {
-            Gizmos.color = Color.yellow;
-            Gizmos.DrawWireSphere(kerrObject.position, KerrSize * (1f + Mathf.Sqrt(Mathf.Max(0f, 1f - spin * spin))));
-        }
-        if (wormholeObject != null)
-        {
-            Gizmos.color = Color.cyan;
-            Gizmos.DrawWireSphere(wormholeObject.position, WormholeSize);
-        }
-    }
     private Vector3 previousPosition;
     private Vector3 wormholeRadial = Vector3.back;
     private Quaternion wormholeFrame = Quaternion.identity;
@@ -80,11 +63,22 @@ public sealed class SpacetimeComparison : MonoBehaviour
 
     private void Awake()
     {
-        spin = Mathf.Clamp(spin, -1f, 1f);
         flyCamera = GetComponent<FlyCamera>();
         previousPosition = transform.position;
         if (kerrObject == null) kerrObject = MakeObject("Kerr Black Hole", transform.position + transform.forward * observerRadius);
         if (wormholeObject == null) wormholeObject = MakeObject("Ellis Wormhole", transform.position + transform.forward * Mathf.Sqrt(1f + throatDistance * throatDistance));
+        kerrPrimitive = kerrObject.GetComponent<RayTracedKerrBlackHole>();
+        if (kerrPrimitive == null)
+        {
+            kerrPrimitive = kerrObject.gameObject.AddComponent<RayTracedKerrBlackHole>();
+            kerrObject.localScale = Vector3.one * 2f;
+        }
+        wormholePrimitive = wormholeObject.GetComponent<RayTracedEllisWormhole>();
+        if (wormholePrimitive == null)
+        {
+            wormholePrimitive = wormholeObject.gameObject.AddComponent<RayTracedEllisWormhole>();
+            wormholeObject.localScale = Vector3.one * 2f;
+        }
         ResetWormholeObserver();
     }
 
@@ -188,7 +182,7 @@ public sealed class SpacetimeComparison : MonoBehaviour
             if (selected != position)
                 spin = (float)(Mathf.Sign(selected) * (1.0 - System.Math.Pow(10.0, -4.0*Mathf.Abs(selected))) / scale);
             kerrStepLimit = StepSlider(w, y + 90, kerrStepLimit);
-            kerrSize = SizeSlider(w, y + 114, kerrSize);
+            SetRadius(kerrObject, KerrSize, SizeSlider(w, y + 114, KerrSize));
             Vector3 offset = Quaternion.Inverse(kerrObject.rotation) * (transform.position - kerrCenter);
             float r = offset.magnitude / KerrSize;
             Vector3 radial = r > 0f ? offset.normalized : Quaternion.Inverse(kerrObject.rotation) * -transform.forward;
@@ -240,11 +234,16 @@ public sealed class SpacetimeComparison : MonoBehaviour
             if (GUI.Button(new Rect(0, y + 195, third, 22), "At throat")) throatDistance = 0f;
             GUI.Label(new Rect(third + 4, y + 195, w - third - 4, 23), "Gray: no escape resolved", readout);
             wormholeStepLimit = StepSlider(w, y + 220, wormholeStepLimit);
-            wormholeSize = SizeSlider(w, y + 244, wormholeSize);
+            SetRadius(wormholeObject, WormholeSize, SizeSlider(w, y + 244, WormholeSize));
             wormhole.Draw(image, throatDistance, 0f, false, Quaternion.Inverse(wormholeObject.rotation) * wormholeRadial, Quaternion.Inverse(wormholeObject.rotation) * wormholeFrame * transform.rotation,
                           wormholeStepLimit, new Vector3(logThroatRate, logShellRate, shellDistance));
         }
         GUI.EndGroup();
+    }
+
+    private static void SetRadius(Transform obj, float current, float selected)
+    {
+        if (current != selected) obj.localScale = Vector3.one * (2f * selected);
     }
 
     private float SizeSlider(float width, float y, float size)
