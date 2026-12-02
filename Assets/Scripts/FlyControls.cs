@@ -256,7 +256,9 @@ public class FlyCamera : MonoBehaviour {
             // the throat and out into the destination sheet.
             if ((q < 0.0) != (nextQ < 0.0))
             {
-                Vector3 tangentAxis = Vector3.ProjectOnPlane(transform.up,WormholeRadial);
+                Vector3 tangentAxis = Vector3.ProjectOnPlane(velocity,WormholeRadial);
+                if (tangentAxis.sqrMagnitude < 1e-8f)
+                    tangentAxis = Vector3.ProjectOnPlane(transform.up,WormholeRadial);
                 if (tangentAxis.sqrMagnitude < 1e-8f)
                     tangentAxis = Vector3.ProjectOnPlane(transform.right,WormholeRadial);
                 Quaternion flip = Quaternion.AngleAxis(180f,tangentAxis.normalized);
