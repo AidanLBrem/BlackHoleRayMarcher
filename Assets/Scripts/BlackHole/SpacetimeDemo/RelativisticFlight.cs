@@ -24,6 +24,7 @@ public sealed class RelativisticFlight : MonoBehaviour
     public string MetricName { get; private set; } = "Flat space";
 
     private bool farSide;
+    public bool StepBudgetExhausted { get; private set; }
     private Vector3 radial = Vector3.forward;
     private Vector3 lastPosition;
     private bool hasPosition;
@@ -67,7 +68,8 @@ public sealed class RelativisticFlight : MonoBehaviour
     // camera and velocity together, keeping its forward motion continuous.
     private void CrossThroat(ref Vector3 velocity)
     {
-        Vector3 axis = Vector3.ProjectOnPlane(transform.up, radial);
+        Vector3 axis = Vector3.ProjectOnPlane(velocity, radial);
+        if (axis.sqrMagnitude < 1e-8f) axis = Vector3.ProjectOnPlane(transform.up, radial);
         if (axis.sqrMagnitude < 1e-8f) axis = Vector3.ProjectOnPlane(transform.right, radial);
         Quaternion turn = Quaternion.AngleAxis(180f, axis.normalized);
         transform.rotation = turn * transform.rotation;
@@ -75,12 +77,22 @@ public sealed class RelativisticFlight : MonoBehaviour
         farSide = !farSide;
     }
 
-    private double WormholeAcceleration(double q)
+    // Timelike geodesic in the static spherical wormhole's orthonormal frame.
+    // u=gamma*v, and derivatives are with respect to proper radial length.
+    private void ApplyWormholeGravity(ref Vector3 velocity, double q, int sheet, double dt)
     {
         const double h = 0.0001;
-        double gradient = (Math.Log(Wormhole.LapseAt(q+h)) - Math.Log(Wormhole.LapseAt(q-h))) / (2*h);
-        return -lightSpeed * (double)lightSpeed * gradient /
-               (Wormhole.ThroatRadius * Wormhole.StretchAt(q));
+        double scale = Wormhole.ThroatRadius * Wormhole.StretchAt(q);
+        double gradN = (Math.Log(Wormhole.LapseAt(q+h))-Math.Log(Wormhole.LapseAt(q-h)))/(2*h*scale);
+        double gradR = (Math.Log(Wormhole.RadiusAt(q+h))-Math.Log(Wormhole.RadiusAt(q-h)))/(2*h*scale);
+        double gamma = Gamma(velocity);
+        Vector3 u = velocity*(float)gamma;
+        double ur = sheet*Vector3.Dot(u,radial);
+        Vector3 ut = u-radial*(float)(sheet*ur);
+        double dur = -gamma*gamma*lightSpeed*(double)lightSpeed*gradN + ut.sqrMagnitude*gradR;
+        u += (radial*(float)(sheet*dur)-ut*(float)(ur*gradR))*(float)dt;
+        double c = Math.Max(0.01,lightSpeed);
+        velocity = u/(float)Math.Sqrt(1.0+u.sqrMagnitude/(c*c));
     }
 
     private void AdvanceWormhole(ref Vector3 velocity, double dt)
@@ -91,7 +103,7 @@ public sealed class RelativisticFlight : MonoBehaviour
         double stretch = hole.StretchAt(q);
         double lapse = hole.LapseAt(q);
         if (freeFall)
-            velocity += radial * (float)(sheet * WormholeAcceleration(q) * dt);
+            ApplyWormholeGravity(ref velocity,q,sheet,dt);
         LimitSpeed(ref velocity);
         double gamma = Gamma(velocity);
         double localDt = dt * gamma;
@@ -282,11 +294,19 @@ public sealed class RelativisticFlight : MonoBehaviour
                 double speed=Math.Max(0.01,velocity.magnitude*Gamma(velocity));
                 double scale=Math.Min(Wormhole.ThroatRadius*Wormhole.StretchAt(q),Wormhole.RadiusAt(q));
                 dt=Math.Min(dt,Math.Max(1e-8,maxCoordinateStep*scale/speed));
+                if (freeFall)
+                {
+                    double h = 0.0001;
+                    double gradient = Math.Abs(Math.Log(Wormhole.LapseAt(q+h))-Math.Log(Wormhole.LapseAt(q-h)))/(2*h);
+                    double accel = lightSpeed*(double)lightSpeed*gradient/(Wormhole.ThroatRadius*Wormhole.StretchAt(q));
+                    if (accel > 0.0) dt = Math.Min(dt,Math.Max(1e-8,0.02*lightSpeed/accel));
+                }
                 AdvanceWormhole(ref velocity,dt);
             }
             else AdvanceExterior(ref velocity,dt);
             remaining-=dt;
         }
+        StepBudgetExhausted = remaining > 1e-9;
         LocalSpeed=velocity.magnitude;
         lastPosition=transform.position;
         hasPosition=true;
