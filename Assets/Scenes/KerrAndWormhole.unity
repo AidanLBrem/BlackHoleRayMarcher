@@ -103,14 +103,8 @@ MonoBehaviour:
   wormholeStepLimit: 768
   kerrObject: {fileID: 880001002}
   wormholeObject: {fileID: 880002002}
-  kerrSize: 1
-  wormholeSize: 1
-  spin: 0.9
   observerRadius: 14
   throatDistance: 2.4
-  logThroatRate: 0
-  logShellRate: 0
-  shellDistance: 1
   lightSpeed: 100
 --- !u!114 &330585548
 MonoBehaviour:
@@ -139,6 +133,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 880001002}
+  - component: {fileID: 880001003}
   m_Layer: 0
   m_Name: Kerr Black Hole
   m_TagString: Untagged
@@ -156,11 +151,24 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 14}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 2, y: 2, z: 2}
   m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &880001003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 880001001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a887111dfb704a09b26f07597bd05d11, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::RayTracedKerrBlackHole
+  spin: 0.9
 --- !u!1 &880002001
 GameObject:
   m_ObjectHideFlags: 0
@@ -170,6 +178,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 880002002}
+  - component: {fileID: 880002003}
   m_Layer: 0
   m_Name: Ellis Wormhole
   m_TagString: Untagged
@@ -187,11 +196,26 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 2.6}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 2, y: 2, z: 2}
   m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &880002003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 880002001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a887222dfb704a09b26f07597bd05d22, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::RayTracedEllisWormhole
+  logThroatRate: 0
+  logShellRate: 0
+  shellDistance: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
