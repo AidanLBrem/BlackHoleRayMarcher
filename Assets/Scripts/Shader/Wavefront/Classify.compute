@@ -12,7 +12,7 @@
 #include "ExoticGeodesics.hlsl"
 #include "../../BlackHole/SpacetimeDemo/CelestialSky.hlsl"
 
-#define MAX_CYCLES 2
+#define MAX_CYCLES 4
 
 #define BH_INSIDE_HORIZON    (1u << 0)
 #define BH_INSIDE_SHELL      (1u << 1)
@@ -168,7 +168,7 @@ bool TraceCurvedSegment(float3 oldPos, float3 pos, inout ray rayOut, out HitInfo
             RayDesc raydesc;
             raydesc.Origin = oldPos;
             raydesc.Direction = seg/actualStepDist;
-            raydesc.TMin = 0.0001;
+            raydesc.TMin = min(0.0001, actualStepDist * 0.01);
             raydesc.TMax = actualStepDist;
             RayQuery<RAY_FLAG_CULL_NON_OPAQUE> rq;
             rq.TraceRayInline(_RTAS, RAY_FLAG_CULL_NON_OPAQUE, 0xFF, raydesc);
@@ -434,7 +434,7 @@ void Main(uint3 id : SV_DispatchThreadID)
             float tSOI;
             bool  entersSOI = RayEntersAnyMetric(origin, direction, renderDistance, tSOI);
             float tMax      = entersSOI ? tSOI : renderDistance;
-            raydesc.TMin = 0.0001;
+            raydesc.TMin = min(0.0001, tMax * 0.01);
             raydesc.TMax = tMax;
 
             RayQuery<RAY_FLAG_CULL_NON_OPAQUE> rq;
