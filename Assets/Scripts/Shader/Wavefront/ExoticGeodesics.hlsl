@@ -260,6 +260,20 @@ void InitEllis(ExoticMetric m,ray r,out EllisState e)
     e.v=physical.x;
     e.impact=shape.x*physical.y/EllisProfile(m,q).x;
 }
+// Camera directions are local physical directions, not areal chart tangents.
+void InitEllisObserver(ExoticMetric m,ray r,float q,float3 radialWorld,out EllisState e)
+{
+    e=(EllisState)0;
+    e.n=MetricLocal(m,radialWorld);
+    float3 d=MetricLocal(m,normalize(r.direction));
+    float outward=dot(d,e.n);
+    float3 tangent=d-outward*e.n;
+    float transverse=length(tangent);
+    e.tangent=transverse>1e-7?tangent/transverse:float3(0,0,0);
+    e.x=atan(q);
+    e.v=outward*(q<0.0?-1.0:1.0);
+    e.impact=EllisRadius(m,q).x*transverse/EllisProfile(m,q).x;
+}
 float3 EllisRadial(EllisState e)
 {
     return e.n*cos(e.phi)+e.tangent*sin(e.phi);
