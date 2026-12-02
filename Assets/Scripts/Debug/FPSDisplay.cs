@@ -30,6 +30,9 @@ public class FPSDisplay : MonoBehaviour
 
 	private void Awake()
 	{
+		var clockDisplay = Resources.Load<GameObject>("TimeDilationDisplay");
+		Instantiate(clockDisplay, transform.parent, false);
+
 		if (fpsLabel == null)
 		{
 			TryGetComponent(out fpsLabel);
