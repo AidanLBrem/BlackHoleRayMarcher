@@ -114,7 +114,7 @@ public partial class RayTracingManagerWavefront
                 centerRadius = new Vector4(p.x, p.y, p.z, hole.GravitationalRadius),
                 rotation = new Vector4(q.x, q.y, q.z, q.w),
                 profile = new Vector4(Mathf.Clamp(hole.spin, -1f, 1f), 0, 0, 0),
-                settings = new Vector4(1, Mathf.Max(8f, hole.sphereOfInfluence), Mathf.Clamp(hole.stepLimit, 16, 4096), 0)
+                settings = new Vector4(1, Mathf.Max(8f, hole.sphereOfInfluence), Mathf.Clamp(hole.stepLimit, 16, 10000), 0)
             };
         }
         foreach (var hole in ellis)
@@ -126,7 +126,7 @@ public partial class RayTracingManagerWavefront
                 centerRadius = new Vector4(p.x, p.y, p.z, hole.ThroatRadius),
                 rotation = new Vector4(q.x, q.y, q.z, q.w),
                 profile = new Vector4(hole.logThroatRate, hole.logShellRate, Mathf.Clamp(hole.shellDistance, 0.25f, 5f), 0),
-                settings = new Vector4(2, Mathf.Max(hole.sphereOfInfluence, 2f * hole.shellDistance + 2f), Mathf.Clamp(hole.stepLimit, 16, 4096), 0)
+                settings = new Vector4(2, Mathf.Max(hole.sphereOfInfluence, 2f * hole.shellDistance + 2f), Mathf.Clamp(hole.stepLimit, 16, 10000), 0)
             };
         }
 
