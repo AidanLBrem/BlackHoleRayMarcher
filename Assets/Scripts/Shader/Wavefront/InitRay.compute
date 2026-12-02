@@ -14,6 +14,7 @@ uint numRenderedFrames;
 float3 ViewParams;
 float4x4 CameraLocalToWorldMatrix;
 float3 CameraWorldPos;
+int metricCameraActive;
 
 
 
@@ -47,7 +48,7 @@ void Main(uint3 id : SV_DispatchThreadID)
         float3 vpLocal  = float3((uv + jitterUV) - 0.5, 1.0) * ViewParams;
         float3 vp       = mul(CameraLocalToWorldMatrix, float4(vpLocal, 1.0)).xyz;
 
-        main_rays[slot].position  = vp;
+        main_rays[slot].position  = metricCameraActive != 0 ? CameraWorldPos : vp;
         main_rays[slot].direction = normalize(vp - CameraWorldPos);
 
 
