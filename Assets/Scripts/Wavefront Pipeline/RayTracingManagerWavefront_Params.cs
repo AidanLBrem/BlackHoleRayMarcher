@@ -83,7 +83,7 @@ public partial class RayTracingManagerWavefront
             }
         }
     }
-    // Four float4s: explicit 64-byte GPU layout, independent of legacy BlackHole.
+    // Five float4s: explicit 80-byte GPU layout, independent of legacy BlackHole.
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct ExoticMetric
     {
@@ -91,6 +91,7 @@ public partial class RayTracingManagerWavefront
         public Vector4 rotation;
         public Vector4 profile;
         public Vector4 settings;
+        public Vector4 geometry;
     }
     [Header("Exotic spacetime")]
     public bool useSpacetimeSky;
@@ -125,8 +126,9 @@ public partial class RayTracingManagerWavefront
             {
                 centerRadius = new Vector4(p.x, p.y, p.z, hole.ThroatRadius),
                 rotation = new Vector4(q.x, q.y, q.z, q.w),
-                profile = new Vector4(hole.logThroatRate, hole.logShellRate, Mathf.Clamp(hole.shellDistance, 0.25f, 5f), 0),
-                settings = new Vector4(2, Mathf.Max(hole.sphereOfInfluence, 2f * hole.shellDistance + 2f), Mathf.Clamp(hole.stepLimit, 16, 10000), 0)
+                profile = new Vector4(hole.logThroatRate, hole.logShellRate, hole.LapseShellDistance, 0),
+                settings = new Vector4(2, hole.EffectiveSOI, Mathf.Clamp(hole.stepLimit, 16, 10000), 0),
+                geometry = new Vector4(hole.ShapeExponent, Mathf.Clamp(hole.logThroatStretch, -3f, 3f), Mathf.Clamp(hole.logShellStretch, -3f, 3f), hole.StretchShellDistance)
             };
         }
 
