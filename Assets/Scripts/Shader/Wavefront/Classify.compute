@@ -9,8 +9,10 @@
 #include "PixelFlags.hlsl"
 #include "BasicStructures.hlsl"
 #include "RayTracing.hlsl"
+#include "ExoticGeodesics.hlsl"
+#include "../../BlackHole/SpacetimeDemo/CelestialSky.hlsl"
 
-#define MAX_CYCLES 2
+#define MAX_CYCLES 4
 
 #define BH_INSIDE_HORIZON    (1u << 0)
 #define BH_INSIDE_SHELL      (1u << 1)
@@ -156,6 +158,145 @@ void IntegrateLeapfrog(inout float3 pos,inout float3 dir,float stepLen,inout flo
 #pragma require inlineraytracing
 RaytracingAccelerationStructure _RTAS;
 #endif
+bool TraceCurvedSegment(float3 oldPos, float3 pos, inout ray rayOut, out HitInfo hitOut)
+{
+    hitOut = (HitInfo)0;
+    float3 seg = pos-oldPos;
+    float actualStepDist = length(seg);
+    if (actualStepDist <= 1e-8) return false;
+            #if UNITY_DEVICE_SUPPORTS_INLINE_RAY_TRACING && !FORCE_SOFTWARE_RT
+            RayDesc raydesc;
+            raydesc.Origin = oldPos;
+            raydesc.Direction = seg/actualStepDist;
+            raydesc.TMin = min(0.0001, actualStepDist * 0.01);
+            raydesc.TMax = actualStepDist;
+            RayQuery<RAY_FLAG_CULL_NON_OPAQUE> rq;
+            rq.TraceRayInline(_RTAS, RAY_FLAG_CULL_NON_OPAQUE, 0xFF, raydesc);
+            rq.Proceed();
+            if (rq.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
+            {
+                HitInfo info = (HitInfo)0;
+                info.distance = rq.CommittedRayT();
+                float2 bary = rq.CommittedTriangleBarycentrics();
+                info.u = bary.x;
+                info.v = bary.y;
+                uint instanceIndex = rq.CommittedInstanceIndex();
+                uint primIndex = rq.CommittedPrimitiveIndex();
+                info.triIndex = Instances[instanceIndex].triangleOffset + primIndex;
+                info.objectIndex = instanceIndex;
+                rayOut.position = oldPos + raydesc.Direction * info.distance;
+                rayOut.direction = raydesc.Direction;
+                hitOut = info;
+                return true;
+            }
+            #else
+            ray testRay;
+            testRay.position  = oldPos;
+            testRay.direction = seg / actualStepDist;
+
+            HitInfo h = checkMeshCollisions(testRay, actualStepDist, false);
+            if (h.distance > 0)
+            {
+                float3 segDir    = testRay.direction;
+                rayOut.position  = oldPos + segDir * h.distance;
+                rayOut.direction = segDir;
+                hitOut = h;
+                return true;
+            }
+            #endif
+    return false;
+}
+#define GEODISC_FAR_SKY 3u
+#define GEODISC_UNRESOLVED 4u
+int useSpacetimeSky;
+struct ExoticPixelAccum { uint r; uint g; uint b; };
+RWStructuredBuffer<ExoticPixelAccum> pixelAccum;
+void FinishMetricRay(uint slot, ray r, uint result)
+{
+    float3 light = ray_color_info[slot].incomingLight;
+    if (result == GEODISC_FAR_SKY)
+        light += ray_color_info[slot].rayColor * CelestialSky(r.direction,true);
+    else if (result == GEODISC_ESCAPED && useSpacetimeSky != 0)
+        light += ray_color_info[slot].rayColor * CelestialSky(r.direction,false);
+    else if (result == GEODISC_UNRESOLVED && useSpacetimeSky != 0)
+        light += ray_color_info[slot].rayColor * float3(0.12,0.13,0.15);
+    uint3 packed = (uint3)(max(light,0.0)*65536.0);
+    uint pixel = controls[slot].pixelIndex;
+    InterlockedAdd(pixelAccum[pixel].r,packed.r);
+    InterlockedAdd(pixelAccum[pixel].g,packed.g);
+    InterlockedAdd(pixelAccum[pixel].b,packed.b);
+}
+
+uint MarchExoticMetric(int index, ray rayIn, out ray rayOut, out HitInfo hitOut)
+{
+    rayOut = rayIn;
+    hitOut = (HitInfo)0;
+    ExoticMetric m = exoticMetrics[index];
+    bool isKerr = m.settings.x == 1.0;
+    KerrState k = (KerrState)0;
+    EllisState e = (EllisState)0;
+    if (isKerr)
+    {
+        if (!InitKerr(m,rayIn,k)) return GEODISC_HIT_BLACK_HOLE;
+    }
+    else
+    {
+        // The near-side chart only covers areal radii >= b. Camera/object
+        // traversal needs its own signed-distance state; do not invent a
+        // trajectory from a world point inside the excised sphere.
+        if(length(rayIn.position-m.centerRadius.xyz)<m.centerRadius.w-1e-5)
+            return GEODISC_UNRESOLVED;
+        InitEllis(m,rayIn,e);
+    }
+    float3 oldPos=rayIn.position;
+    [loop] for(int i=0;i<(int)m.settings.z;i++)
+    {
+        float3 nextPos, nextDir;
+        bool alive=true;
+        float oldX=e.x;
+        if(isKerr)
+        {
+            alive=StepKerr(k);
+            nextPos=KerrPosition(m,k);
+            nextDir=KerrDirection(m,k);
+        }
+        else
+        {
+            StepEllis(m,e);
+            nextPos=EllisPosition(m,e);
+            nextDir=EllisDirection(m,e);
+        }
+        if(any(isnan(nextPos))||any(isinf(nextPos))||any(isnan(nextDir))||any(isinf(nextDir))) return GEODISC_UNRESOLVED;
+        // Only the near-side scene currently has a BVH. Clip the segment at
+        // the throat when changing sheets; never intersect near-side objects
+        // against the mirrored coordinates of a far-side ray.
+        if(isKerr || (oldX>=0.0 && e.x>=0.0))
+        {
+            if(TraceCurvedSegment(oldPos,nextPos,rayOut,hitOut)) return GEODISC_HIT_REFLECTION;
+        }
+        else if(oldX>=0.0 || e.x>=0.0)
+        {
+            float t=saturate(oldX/(oldX-e.x));
+            float3 throat=m.centerRadius.xyz+m.centerRadius.w*safeNormalize(lerp(oldPos,nextPos,t)-m.centerRadius.xyz);
+            if(oldX>=0.0)
+            {
+                if(TraceCurvedSegment(oldPos,throat,rayOut,hitOut)) return GEODISC_HIT_REFLECTION;
+            }
+            else
+            {
+                if(TraceCurvedSegment(throat,nextPos,rayOut,hitOut)) return GEODISC_HIT_REFLECTION;
+            }
+        }
+        rayOut.position=nextPos;
+        rayOut.direction=nextDir;
+        if(!alive) return GEODISC_HIT_BLACK_HOLE;
+        float3 rel=nextPos-m.centerRadius.xyz;
+        if(length(rel)>MetricSOI(m) && dot(rel,nextDir)>0.0)
+            return (!isKerr && e.x<0.0)?GEODISC_FAR_SKY:GEODISC_ESCAPED;
+        oldPos=nextPos;
+    }
+    return GEODISC_UNRESOLVED;
+}
 uint marchAllBlackHoles(ray rayIn, out ray rayOut, out HitInfo hitOut)
 {
     rayOut = rayIn;
@@ -198,46 +339,7 @@ uint marchAllBlackHoles(ray rayIn, out ray rayOut, out HitInfo hitOut)
 
         if (actualStepDist > 1e-8)
         {
-            #if UNITY_DEVICE_SUPPORTS_INLINE_RAY_TRACING && !FORCE_SOFTWARE_RT
-            RayDesc raydesc;
-            raydesc.Origin = oldPos;
-            raydesc.Direction = seg/actualStepDist;
-            raydesc.TMin = 0.0001;
-            raydesc.TMax = actualStepDist;
-            RayQuery<RAY_FLAG_CULL_NON_OPAQUE> rq;
-            rq.TraceRayInline(_RTAS, RAY_FLAG_CULL_NON_OPAQUE, 0xFF, raydesc);
-            rq.Proceed();
-            if (rq.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
-            {
-                HitInfo info = (HitInfo)0;
-                info.distance = rq.CommittedRayT();
-                float2 bary = rq.CommittedTriangleBarycentrics();
-                info.u = bary.x;
-                info.v = bary.y;
-                uint instanceIndex = rq.CommittedInstanceIndex();
-                uint primIndex = rq.CommittedPrimitiveIndex();
-                info.triIndex = Instances[instanceIndex].triangleOffset + primIndex;
-                info.objectIndex = instanceIndex;
-                rayOut.position = oldPos + raydesc.Direction * info.distance;
-                rayOut.direction = raydesc.Direction;
-                hitOut = info;
-                return GEODISC_HIT_REFLECTION;
-            }
-            #else
-            ray testRay;
-            testRay.position  = oldPos;
-            testRay.direction = seg / actualStepDist;
-
-            HitInfo h = checkMeshCollisions(testRay, actualStepDist, false);
-            if (h.distance > 0)
-            {
-                float3 segDir    = testRay.direction;
-                rayOut.position  = oldPos + segDir * h.distance;
-                rayOut.direction = segDir;
-                hitOut = h;
-                return GEODISC_HIT_REFLECTION;
-            }
-            #endif
+            if (TraceCurvedSegment(oldPos, pos, rayOut, hitOut)) return GEODISC_HIT_REFLECTION;
         }
         flags = QueryBlackHoles(pos, dir, minDist);
 
@@ -270,8 +372,31 @@ void Main(uint3 id : SV_DispatchThreadID)
     uint slot = activeRayIndices[dispatchSlot];
     ray r = main_rays[slot];
 
-    for (int i = 0; i < MAX_CYCLES; i++)
+    for (int i = 0; i < (numExoticMetrics > 0 ? 12 : MAX_CYCLES); i++)
     {
+        int exoticIndex = InsideExoticMetric(r.position,r.direction);
+        if (exoticIndex >= 0)
+        {
+            ray marchedRay;
+            HitInfo marchedHit;
+            uint result=MarchExoticMetric(exoticIndex,r,marchedRay,marchedHit);
+            main_rays[slot]=marchedRay;
+            if(result==GEODISC_HIT_REFLECTION)
+            {
+                hit_info_buffer[slot]=marchedHit;
+                uint outSlot;
+                InterlockedAdd(activeRayCount[REFLECTION_QUEUE],1,outSlot);
+                reflectionQueue[outSlot]=slot;
+                return;
+            }
+            if(result!=GEODISC_ESCAPED)
+            {
+                FinishMetricRay(slot,marchedRay,result);
+                return;
+            }
+            r=marchedRay;
+            continue;
+        }
         float3 origin    = r.position;
         float3 direction = r.direction;
         uint   bhFlags   = QueryBlackHoles(origin, direction);
@@ -307,9 +432,9 @@ void Main(uint3 id : SV_DispatchThreadID)
             raydesc.Origin    = origin;
             raydesc.Direction = direction;
             float tSOI;
-            bool  entersSOI = RayEntersSOI(origin, direction, renderDistance, tSOI);
+            bool  entersSOI = RayEntersAnyMetric(origin, direction, renderDistance, tSOI);
             float tMax      = entersSOI ? tSOI : renderDistance;
-            raydesc.TMin = 0.0001;
+            raydesc.TMin = min(0.0001, tMax * 0.01);
             raydesc.TMax = tMax;
 
             RayQuery<RAY_FLAG_CULL_NON_OPAQUE> rq;
@@ -348,6 +473,7 @@ void Main(uint3 id : SV_DispatchThreadID)
                 continue;
             }
 
+            if (useSpacetimeSky != 0) { FinishMetricRay(slot,r,GEODISC_ESCAPED); return; }
             // complete miss — send to skybox
             ray toSend;
             toSend.position  = origin;
@@ -361,6 +487,7 @@ void Main(uint3 id : SV_DispatchThreadID)
         }
     }
 
+    if (useSpacetimeSky != 0) { FinishMetricRay(slot,r,GEODISC_UNRESOLVED); return; }
     // exhausted MAX_CYCLES without resolution — skybox
     main_rays[slot] = r;
     uint outSky;
@@ -380,7 +507,7 @@ uint LinearMarchOnce(inout ray r, out HitInfo hitOut)
     hitOut = (HitInfo)0;
     
     float tSOI;
-    bool entersSOI = RayEntersSOI(r.position, r.direction, renderDistance, tSOI);
+    bool entersSOI = RayEntersAnyMetric(r.position, r.direction, renderDistance, tSOI);
     float tMax = entersSOI ? tSOI : renderDistance;
 
     HitInfo hit = checkMeshCollisions(r, tMax, false);
@@ -411,8 +538,31 @@ void Main(uint3 id : SV_DispatchThreadID)
     ray r = main_rays[slot];
 
     [loop]
-    for (int i = 0; i < MAX_CYCLES; i++)
+    for (int i = 0; i < (numExoticMetrics > 0 ? 12 : MAX_CYCLES); i++)
     {
+        int exoticIndex = InsideExoticMetric(r.position,r.direction);
+        if (exoticIndex >= 0)
+        {
+            ray marchedRay;
+            HitInfo marchedHit;
+            uint result=MarchExoticMetric(exoticIndex,r,marchedRay,marchedHit);
+            main_rays[slot]=marchedRay;
+            if(result==GEODISC_HIT_REFLECTION)
+            {
+                hit_info_buffer[slot]=marchedHit;
+                uint outSlot;
+                InterlockedAdd(activeRayCount[REFLECTION_QUEUE],1,outSlot);
+                reflectionQueue[outSlot]=slot;
+                return;
+            }
+            if(result!=GEODISC_ESCAPED)
+            {
+                FinishMetricRay(slot,marchedRay,result);
+                return;
+            }
+            r=marchedRay;
+            continue;
+        }
         uint flags = QueryBlackHoles(r.position, r.direction);
 
         if (flags & BH_INSIDE_SHELL)
@@ -456,11 +606,15 @@ void Main(uint3 id : SV_DispatchThreadID)
             }
 
             if (linearResult == LINEAR_MISS_NO_SOI)
+            {
+                if (useSpacetimeSky != 0) { FinishMetricRay(slot,r,GEODISC_ESCAPED); return; }
                 break;
+            }
         }
 
     }
 
+    if (useSpacetimeSky != 0) { FinishMetricRay(slot,r,GEODISC_UNRESOLVED); return; }
     main_rays[slot] = r;
 
     uint outSky;

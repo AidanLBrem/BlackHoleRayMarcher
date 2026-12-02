@@ -18,6 +18,7 @@ public partial class RayTracingManagerWavefront
         LightTrianglesDataBuffer?.Release();   LightTrianglesDataBuffer   = null;
         controlQueue?.Release();               controlQueue               = null;
         mainRayBuffer?.Release();              mainRayBuffer              = null;
+        exoticMetricBuffer?.Release();          exoticMetricBuffer = null;
         blackHoleBuffer?.Release();            blackHoleBuffer            = null;
         HitInfoBuffer?.Release();              HitInfoBuffer              = null;
         rayColorInfoBuffer?.Release();         rayColorInfoBuffer         = null;

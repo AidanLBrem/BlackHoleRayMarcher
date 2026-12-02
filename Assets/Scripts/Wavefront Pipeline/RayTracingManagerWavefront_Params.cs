@@ -83,6 +83,66 @@ public partial class RayTracingManagerWavefront
             }
         }
     }
+    // Four float4s: explicit 64-byte GPU layout, independent of legacy BlackHole.
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct ExoticMetric
+    {
+        public Vector4 centerRadius;
+        public Vector4 rotation;
+        public Vector4 profile;
+        public Vector4 settings;
+    }
+    [Header("Exotic spacetime")]
+    public bool useSpacetimeSky;
+    private bool previousSpacetimeSky;
+    private ComputeBuffer exoticMetricBuffer;
+    private ExoticMetric[] previousMetrics = Array.Empty<ExoticMetric>();
+
+    void AllocateExoticMetrics()
+    {
+        var kerr = RayTracedKerrBlackHole.Active;
+        var ellis = RayTracedEllisWormhole.Active;
+        int count = kerr.Count + ellis.Count;
+        var metrics = new ExoticMetric[count];
+        int index = 0;
+        foreach (var hole in kerr)
+        {
+            var p = hole.transform.position;
+            var q = hole.transform.rotation;
+            metrics[index++] = new ExoticMetric
+            {
+                centerRadius = new Vector4(p.x, p.y, p.z, hole.GravitationalRadius),
+                rotation = new Vector4(q.x, q.y, q.z, q.w),
+                profile = new Vector4(Mathf.Clamp(hole.spin, -1f, 1f), 0, 0, 0),
+                settings = new Vector4(1, Mathf.Max(8f, hole.sphereOfInfluence), Mathf.Clamp(hole.stepLimit, 16, 4096), 0)
+            };
+        }
+        foreach (var hole in ellis)
+        {
+            var p = hole.transform.position;
+            var q = hole.transform.rotation;
+            metrics[index++] = new ExoticMetric
+            {
+                centerRadius = new Vector4(p.x, p.y, p.z, hole.ThroatRadius),
+                rotation = new Vector4(q.x, q.y, q.z, q.w),
+                profile = new Vector4(hole.logThroatRate, hole.logShellRate, Mathf.Clamp(hole.shellDistance, 0.25f, 5f), 0),
+                settings = new Vector4(2, Mathf.Max(hole.sphereOfInfluence, 2f * hole.shellDistance + 2f), Mathf.Clamp(hole.stepLimit, 16, 4096), 0)
+            };
+        }
+
+        bool changed = previousMetrics.Length != metrics.Length;
+        for (int i = 0; !changed && i < count; i++)
+            changed = !previousMetrics[i].Equals(metrics[i]);
+        if (changed || previousSpacetimeSky != useSpacetimeSky) numRenderedFrames = 0;
+        previousSpacetimeSky = useSpacetimeSky;
+        previousMetrics = metrics;
+        if (classifyCompute == null) return;
+        ShaderHelper.UploadStructuredBuffer(ref exoticMetricBuffer, count == 0 ? new ExoticMetric[1] : metrics);
+        classifyCompute.SetBuffer(0, "exoticMetrics", exoticMetricBuffer);
+        classifyCompute.SetInt("numExoticMetrics", count);
+        classifyCompute.SetInt("useSpacetimeSky", useSpacetimeSky ? 1 : 0);
+    }
+
     void allocateBlackHoleBuffer()
     {
         if (blackHolesDirty)

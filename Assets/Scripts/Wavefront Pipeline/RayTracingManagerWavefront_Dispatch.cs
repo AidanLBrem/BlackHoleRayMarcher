@@ -137,6 +137,7 @@ public partial class RayTracingManagerWavefront
         UpdateRayTracingParams();  
         BindBuffersToShaders();
         allocateBlackHoleBuffer();
+        AllocateExoticMetrics();
         UpdateAtmosphereParams();
         UpdateCameraParams(Camera.current);
         //UpdateRayTracingParams();

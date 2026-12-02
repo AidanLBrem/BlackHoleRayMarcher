@@ -2,11 +2,14 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Scene primitive, following RayTracedBlackHole's registration and diameter convention.
+[ExecuteAlways]
 public sealed class RayTracedEllisWormhole : MonoBehaviour
 {
     private static readonly List<RayTracedEllisWormhole> active = new List<RayTracedEllisWormhole>();
     public static IReadOnlyList<RayTracedEllisWormhole> Active => active;
 
+    [Range(8f, 256f)] public float sphereOfInfluence = 16f;
+    [Range(16, 4096)] public int stepLimit = 1024;
     [Range(-3f, 1f)] public float logThroatRate;
     [Range(-3f, 1f)] public float logShellRate;
     [Range(0.25f, 5f)] public float shellDistance = 1f;
