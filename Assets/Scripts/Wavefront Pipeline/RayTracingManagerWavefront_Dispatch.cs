@@ -199,6 +199,7 @@ public partial class RayTracingManagerWavefront
                     activeRayCountBuffer.SetData(zeroOne, 0, NEE_QUEUE, 1);
                     DispatchBucketSort();
 
+                    classifyCompute.SetInt("primaryFlightPass", bounce == 0 ? 1 : 0);
                     DispatchWavefront(classifyCompute, ACTIVE_RAY_QUEUE, "Propagate");
 
                     DispatchCompute(resetCountCompute, 1, "reset");
