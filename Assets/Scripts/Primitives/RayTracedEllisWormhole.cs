@@ -39,6 +39,20 @@ public sealed class RayTracedEllisWormhole : MonoBehaviour
         return r * System.Math.Pow(System.Math.Max(0.0, 1.0 - System.Math.Pow(r, -p)), 1.0/p);
     }
 
+    public double ArealRadius(double q)
+    {
+        double a = System.Math.Abs(q);
+        double p = ShapeExponent;
+        double r = a <= 1.0 ? System.Math.Pow(1.0 + System.Math.Pow(a,p),1.0/p)
+            : a * System.Math.Pow(1.0 + System.Math.Pow(1.0/a,p),1.0/p);
+        return ThroatRadius*r;
+    }
+
+    public double Stretch(double q) => WormholeClocks.Lapse(q, StretchShellDistance,
+        Mathf.Clamp(logThroatStretch,-3f,3f), Mathf.Clamp(logShellStretch,-3f,3f));
+
+    public double Lapse(double q) => WormholeClocks.Lapse(q,LapseShellDistance,logThroatRate,logShellRate);
+
     public float EffectiveSOI
     {
         get
