@@ -350,7 +350,7 @@ MonoBehaviour:
   atrousColorSigma: 0.6
   atrousBeforeUpscale: 0
   renderScale: 0.35
-  emergencyBreakMaxSteps: 1000
+  emergencyBreakMaxSteps: 10000
   numFrames: 10000
   renderSphere: 1
   renderTriangles: 1
@@ -420,7 +420,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::RayTracedKerrBlackHole
   spin: 0.9
   sphereOfInfluence: 8
-  stepLimit: 1536
+  stepLimit: 10000
 --- !u!1 &880002001
 GameObject:
   m_ObjectHideFlags: 0
@@ -469,7 +469,7 @@ MonoBehaviour:
   logShellRate: 0
   shellDistance: 1
   sphereOfInfluence: 8
-  stepLimit: 1536
+  stepLimit: 10000
 --- !u!1 &881000001
 GameObject:
   m_ObjectHideFlags: 0

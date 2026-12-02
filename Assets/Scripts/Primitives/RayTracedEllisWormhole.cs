@@ -9,7 +9,7 @@ public sealed class RayTracedEllisWormhole : MonoBehaviour
     public static IReadOnlyList<RayTracedEllisWormhole> Active => active;
 
     [Range(8f, 256f)] public float sphereOfInfluence = 16f;
-    [Range(16, 4096)] public int stepLimit = 1024;
+    [Range(16, 10000)] public int stepLimit = 10000;
     [Range(-3f, 1f)] public float logThroatRate;
     [Range(-3f, 1f)] public float logShellRate;
     [Range(0.25f, 5f)] public float shellDistance = 1f;
