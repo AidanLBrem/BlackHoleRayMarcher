@@ -24,6 +24,10 @@ public class FlyCamera : MonoBehaviour {
     public double CurrentLapse { get; private set; } = 1.0;
     public double CurrentStretch { get; private set; } = 1.0;
     public double Gamma { get; private set; } = 1.0;
+    [Tooltip("Include the coordinate rotation of locally nonrotating observers near Kerr.")]
+    public bool kerrFrameDragging = true;
+    public bool ClockValid { get; private set; } = true;
+    public string FlightRegion { get; private set; } = "Exterior";
     public Vector3 WormholeRadial { get; private set; }
     private Vector3 lastPosition;
     private Vector3 lastCenter;
@@ -36,6 +40,7 @@ public class FlyCamera : MonoBehaviour {
     // outward areal radial direction on either sheet. Parallel transport
     // through the throat flips the radial basis, not the player's heading.
     private Vector3 ChartRadial => FarSide ? -WormholeRadial : WormholeRadial;
+
 
     private void SelectWormhole()
     {
@@ -79,6 +84,73 @@ public class FlyCamera : MonoBehaviour {
         transform.position = hole.transform.position + WormholeRadial*(float)hole.ArealRadius(SignedCoordinate);
     }
 
+    // Coordinate motion per local reference-observer second in the isolated
+    // exterior metrics. Use the same spherical Boyer-Lindquist chart as HLSL.
+    private Vector3 ExteriorVelocity(Vector3 position, out double lapse, out double stretch,
+        out string region, out bool valid)
+    {
+        lapse = 1.0;
+        stretch = 1.0;
+        region = "Exterior";
+        valid = true;
+        float best = float.PositiveInfinity;
+        Vector3 result = velocity;
+        foreach (var hole in RayTracedBlackHole.Active)
+        {
+            if (!hole || !hole.isActiveAndEnabled) continue;
+            float rs = hole.SchwarzschildRadius;
+            if (rs <= 0f) continue;
+            Vector3 rel = position-hole.transform.position;
+            float r = rel.magnitude;
+            float shell = Mathf.Max(4f,hole.blackHoleSOIMultiplier)*rs;
+            if (r > shell || r/shell >= best) continue;
+            best = r/shell;
+            region = hole.name;
+            if (r <= rs) { valid = false; lapse = 0; stretch = 0; result = Vector3.zero; continue; }
+            valid = true;
+            double alpha = System.Math.Sqrt(1.0-rs/(double)r);
+            Vector3 n = rel/r;
+            float vr = Vector3.Dot(velocity,n);
+            lapse = alpha;
+            stretch = 1.0/alpha;
+            result = velocity+n*vr*((float)alpha-1f);
+        }
+        foreach (var hole in RayTracedKerrBlackHole.Active)
+        {
+            if (!hole || !hole.isActiveAndEnabled) continue;
+            float M = hole.GravitationalRadius;
+            Vector3 rel = position-hole.transform.position;
+            double r = rel.magnitude/M;
+            double shell = Mathf.Max(8f,hole.sphereOfInfluence);
+            if (r > shell || r/shell >= best) continue;
+            best = (float)(r/shell);
+            region = hole.name+" (ZAMO)";
+            double a = Mathf.Clamp(hole.spin,-1f,1f);
+            double horizon = 1.0+System.Math.Sqrt(System.Math.Max(0,1-a*a));
+            if (r <= horizon) { valid = false; lapse = 0; stretch = 0; result = Vector3.zero; continue; }
+            valid = true;
+            Vector3 n = rel.normalized;
+            Vector3 pole = hole.transform.up;
+            double cos = Vector3.Dot(n,pole);
+            double sigma = r*r+a*a*cos*cos;
+            double delta = (r-horizon)*(r-2+horizon);
+            double A = (r*r+a*a)*sigma+2*r*a*a*(1-cos*cos);
+            lapse = System.Math.Sqrt(sigma*delta/A);
+            stretch = System.Math.Sqrt(sigma/delta);
+            Vector3 east = Vector3.Cross(pole,n);
+            float sin = east.magnitude;
+            if (sin < 1e-6f) east = hole.transform.right;
+            else east /= sin;
+            Vector3 north = Vector3.Cross(n,east).normalized;
+            result = n*(float)(Vector3.Dot(velocity,n)/stretch)
+                + north*(float)(Vector3.Dot(velocity,north)*r/System.Math.Sqrt(sigma))
+                + east*(float)(Vector3.Dot(velocity,east)*r*System.Math.Sqrt(sigma/A));
+            if (kerrFrameDragging)
+                result += east*(float)(2*a*r/A*r*sin*lightSpeed/System.Math.Max(lapse,1e-8));
+        }
+        return result;
+    }
+
     private void AdvanceMetric(float dt)
     {
         if (dt <= 0f) return;
@@ -102,7 +174,8 @@ public class FlyCamera : MonoBehaviour {
             {
                 // A small bounded step prevents jumping through the SOI.
                 double h = System.Math.Min(remaining,0.01);
-                Vector3 displacement = velocity*(float)h;
+                Vector3 chartVelocity = ExteriorVelocity(transform.position,out double lapse,out double radialStretch,out string region,out bool valid);
+                Vector3 displacement = chartVelocity*(float)h;
                 float distance = displacement.magnitude;
                 if (distance > 1e-8f)
                 {
@@ -120,14 +193,23 @@ public class FlyCamera : MonoBehaviour {
                             distance = entry;
                     }
                     if (distance < displacement.magnitude)
-                        h = System.Math.Min(h,(distance+1e-5)/velocity.magnitude);
+                        h = System.Math.Min(h,(distance+1e-5)/chartVelocity.magnitude);
                 }
-                transform.position += velocity*(float)h;
-                CurrentStretch = 1.0;
-                CurrentLapse = TimeDilationDisplay.TryGetClockRate(transform.position,out float lapse)
-                    ? System.Math.Max(1e-8,lapse) : 1.0;
-                ShipSeconds += h/Gamma;
-                DistantSeconds += h/CurrentLapse;
+                // Do not cross a horizon in an exterior-only chart.
+                Vector3 midpoint = transform.position+chartVelocity*(float)(h*0.5);
+                Vector3 midVelocity = ExteriorVelocity(midpoint,out lapse,out radialStretch,out region,out valid);
+                Vector3 destination = transform.position+midVelocity*(float)h;
+                ExteriorVelocity(destination,out _,out _,out _,out bool endpointValid);
+                if (valid && endpointValid) transform.position = destination;
+                ClockValid = valid && endpointValid;
+                FlightRegion = region;
+                CurrentStretch = radialStretch;
+                CurrentLapse = lapse;
+                if (ClockValid)
+                {
+                    ShipSeconds += h/Gamma;
+                    DistantSeconds += h/System.Math.Max(1e-8,CurrentLapse);
+                }
                 remaining -= h;
                 continue;
             }
@@ -183,6 +265,8 @@ public class FlyCamera : MonoBehaviour {
             }
             SignedCoordinate = nextQ;
             ProjectChart();
+            ClockValid = true;
+            FlightRegion = w.name;
             CurrentStretch = w.Stretch(nextQ);
             CurrentLapse = w.Lapse(nextQ);
             ShipSeconds += hStep/Gamma;
