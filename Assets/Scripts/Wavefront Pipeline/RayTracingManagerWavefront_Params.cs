@@ -49,6 +49,8 @@ public partial class RayTracingManagerWavefront
             initCompute.SetVector("ViewParams",               new Vector3(planeWidth, planeHeight, camera.nearClipPlane));
             initCompute.SetMatrix("CameraLocalToWorldMatrix", camera.transform.localToWorldMatrix);
             initCompute.SetVector("CameraWorldPos",           camera.transform.position);
+            var flight = camera.GetComponent<RelativisticFlight>();
+            initCompute.SetInt("usePhysicalRayOrigin", flight != null && flight.isActiveAndEnabled ? 1 : 0);
             initCompute.SetInt("numRenderedFrames",           numRenderedFrames);
         }
 
@@ -143,6 +145,17 @@ public partial class RayTracingManagerWavefront
         classifyCompute.SetBuffer(0, "exoticMetrics", exoticMetricBuffer);
         classifyCompute.SetInt("numExoticMetrics", count);
         classifyCompute.SetInt("useSpacetimeSky", useSpacetimeSky ? 1 : 0);
+        var flight = GetComponent<RelativisticFlight>();
+        int observerIndex = -1;
+        if (flight != null && flight.isActiveAndEnabled && flight.Wormhole != null)
+        {
+            for (int i = 0; i < ellis.Count; i++)
+                if (ellis[i] == flight.Wormhole) { observerIndex = kerr.Count + i; break; }
+        }
+        classifyCompute.SetInt("observerMetricIndex", observerIndex);
+        classifyCompute.SetFloat("observerSignedQ", observerIndex >= 0 ? (float)flight.SignedCoordinate : 0f);
+        classifyCompute.SetInt("observerFarSide", observerIndex >= 0 && flight.FarSide ? 1 : 0);
+        if (observerIndex >= 0) numRenderedFrames = 0;
     }
 
     void allocateBlackHoleBuffer()
