@@ -225,7 +225,12 @@ void FinishMetricRay(uint slot, ray r, uint result)
     InterlockedAdd(pixelAccum[pixel].b,packed.b);
 }
 
-uint MarchExoticMetric(int index, ray rayIn, out ray rayOut, out HitInfo hitOut)
+int observerMetricIndex;
+float observerSignedQ;
+int observerFarSide;
+int primaryFlightPass;
+
+uint MarchExoticMetric(int index, ray rayIn, bool localObserver, out ray rayOut, out HitInfo hitOut)
 {
     rayOut = rayIn;
     hitOut = (HitInfo)0;
@@ -242,9 +247,9 @@ uint MarchExoticMetric(int index, ray rayIn, out ray rayOut, out HitInfo hitOut)
         // The near-side chart only covers areal radii >= b. Camera/object
         // traversal needs its own signed-distance state; do not invent a
         // trajectory from a world point inside the excised sphere.
-        if(length(rayIn.position-m.centerRadius.xyz)<m.centerRadius.w-1e-5)
+        if(!localObserver && length(rayIn.position-m.centerRadius.xyz)<m.centerRadius.w-1e-5)
             return GEODISC_UNRESOLVED;
-        InitEllis(m,rayIn,e);
+        InitEllis(m,rayIn,localObserver,observerSignedQ,e);
     }
     float3 oldPos=rayIn.position;
     [loop] for(int i=0;i<(int)m.settings.z;i++)
@@ -372,12 +377,13 @@ void Main(uint3 id : SV_DispatchThreadID)
 
     for (int i = 0; i < (numExoticMetrics > 0 ? 12 : MAX_CYCLES); i++)
     {
-        int exoticIndex = InsideExoticMetric(r.position,r.direction);
+        bool observerStart = i == 0 && primaryFlightPass != 0 && observerMetricIndex >= 0;
+        int exoticIndex = observerStart ? observerMetricIndex : InsideExoticMetric(r.position,r.direction);
         if (exoticIndex >= 0)
         {
             ray marchedRay;
             HitInfo marchedHit;
-            uint result=MarchExoticMetric(exoticIndex,r,marchedRay,marchedHit);
+            uint result=MarchExoticMetric(exoticIndex,r,observerStart,marchedRay,marchedHit);
             main_rays[slot]=marchedRay;
             if(result==GEODISC_HIT_REFLECTION)
             {
@@ -538,12 +544,13 @@ void Main(uint3 id : SV_DispatchThreadID)
     [loop]
     for (int i = 0; i < (numExoticMetrics > 0 ? 12 : MAX_CYCLES); i++)
     {
-        int exoticIndex = InsideExoticMetric(r.position,r.direction);
+        bool observerStart = i == 0 && primaryFlightPass != 0 && observerMetricIndex >= 0;
+        int exoticIndex = observerStart ? observerMetricIndex : InsideExoticMetric(r.position,r.direction);
         if (exoticIndex >= 0)
         {
             ray marchedRay;
             HitInfo marchedHit;
-            uint result=MarchExoticMetric(exoticIndex,r,marchedRay,marchedHit);
+            uint result=MarchExoticMetric(exoticIndex,r,observerStart,marchedRay,marchedHit);
             main_rays[slot]=marchedRay;
             if(result==GEODISC_HIT_REFLECTION)
             {
