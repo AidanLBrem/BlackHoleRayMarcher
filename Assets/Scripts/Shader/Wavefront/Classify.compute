@@ -218,8 +218,6 @@ void FinishMetricRay(uint slot, ray r, uint result)
         light += ray_color_info[slot].rayColor * CelestialSky(r.direction,true);
     else if (result == GEODISC_ESCAPED && useSpacetimeSky != 0)
         light += ray_color_info[slot].rayColor * CelestialSky(r.direction,false);
-    else if (result == GEODISC_UNRESOLVED && useSpacetimeSky != 0)
-        light += ray_color_info[slot].rayColor * float3(0.12,0.13,0.15);
     uint3 packed = (uint3)(max(light,0.0)*65536.0);
     uint pixel = controls[slot].pixelIndex;
     InterlockedAdd(pixelAccum[pixel].r,packed.r);
