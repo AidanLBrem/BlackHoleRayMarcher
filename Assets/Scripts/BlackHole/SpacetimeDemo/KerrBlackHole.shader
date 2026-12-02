@@ -14,7 +14,9 @@ Shader "BlackHoleRayMarcher/Demo/Kerr Black Hole"
 
             float _Spin;
             float _Aspect;
-            float _ObserverRadius; // Equatorial Boyer-Lindquist radius, in M = GM/c².
+            float4x4 _ViewRotation;
+            float3 _ObserverRadial;
+            float _ObserverRadius; // Boyer-Lindquist radius, in M = GM/c².
 
             float RadialAcceleration(float u, float quadratic, float cubic, float quartic)
             {
@@ -32,19 +34,31 @@ Shader "BlackHoleRayMarcher/Demo/Kerr Black Hole"
             float4 Frag(v2f_img input) : SV_Target
             {
                 float2 screen = (input.uv * 2.0 - 1.0) * float2(_Aspect, 1.0);
-                float3 view = normalize(float3(screen * 0.65, 1.0));
+                float3 view = mul((float3x3)_ViewRotation, normalize(float3(screen * 0.65, 1.0)));
+                // The demo sky uses +Z for the starting observer; Unity looks along +Z.
+                view.z = -view.z;
+                float3 n = normalize(_ObserverRadial * float3(1, 1, -1));
+                float radialSpeed = dot(view, n);
                 // Following light backwards is equivalent to a future ray with reversed spin.
                 float a = -_Spin;
                 float a2 = a*a;
                 float r = _ObserverRadius;
                 float delta = r*r - 2.0*r + a2;
-                float rho = sqrt(r*r + a2 + 2.0*a2/r);
-                float lapse = sqrt(delta)/rho;
-                float angularMomentum = rho * view.x;
-                float energy = lapse + (2.0*a/(r*rho*rho))*angularMomentum;
+                if (r <= 1.0 + sqrt(1.0-a2)) return float4(0.001, 0.002, 0.004, 1);
+                float sinTheta = length(n.xz);
+                float3 east = sinTheta > 1e-7 ? float3(n.z, 0, -n.x)/sinTheta : float3(1, 0, 0);
+                float3 north = cross(n, east);
+                float sigma = r*r + a2*n.y*n.y;
+                float A = (r*r+a2)*(r*r+a2) - a2*delta*sinTheta*sinTheta;
+                float azimuth = sqrt(A/sigma)*dot(view, east);
+                float angularMomentum = sinTheta*azimuth;
+                float energy = sqrt(sigma*delta/A) + 2.0*a*r/A*angularMomentum;
+                // Non-positive Killing energy rays cannot escape to infinity.
+                if (energy <= 1e-6) return float4(0.001, 0.002, 0.004, 1);
                 float L = angularMomentum/energy;
-                float polar = r*view.y/energy;
-                float Q = polar*polar;
+                float polar = sqrt(sigma)*dot(view, north)/energy;
+                float3 velocity = east*(azimuth/energy) + north*polar;
+                float Q = polar*polar + n.y*n.y*((azimuth/energy)*(azimuth/energy) - a2);
                 float quadratic = a2 - L*L - Q;
                 float cubic = (L-a)*(L-a) + Q;
                 float quartic = a2*Q;
@@ -52,9 +66,7 @@ Shader "BlackHoleRayMarcher/Demo/Kerr Black Hole"
 
                 // Integrate in energy-normalized Mino time using u = 1/r.
                 float u = 1.0/r;
-                float du = sqrt(delta)*view.z/(r*energy);
-                float3 n = float3(0, 0, 1);
-                float3 velocity = float3(L, polar, 0);
+                float du = -sqrt(sigma*delta)*radialSpeed/(r*r*energy);
                 float twist = 0.0;
                 float h = 0.04/max(1.0, length(velocity));
                 [loop] for (int i = 0; i < 448; i++)
