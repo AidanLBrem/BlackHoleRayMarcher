@@ -218,6 +218,8 @@ void FinishMetricRay(uint slot, ray r, uint result)
         light += ray_color_info[slot].rayColor * CelestialSky(r.direction,true);
     else if (result == GEODISC_ESCAPED && useSpacetimeSky != 0)
         light += ray_color_info[slot].rayColor * CelestialSky(r.direction,false);
+    else if (result == GEODISC_UNRESOLVED && useSpacetimeSky != 0)
+        light += ray_color_info[slot].rayColor * float3(0.12,0.13,0.15);
     uint3 packed = (uint3)(max(light,0.0)*65536.0);
     uint pixel = controls[slot].pixelIndex;
     InterlockedAdd(pixelAccum[pixel].r,packed.r);
@@ -237,7 +239,15 @@ uint MarchExoticMetric(int index, ray rayIn, out ray rayOut, out HitInfo hitOut)
     {
         if (!InitKerr(m,rayIn,k)) return GEODISC_HIT_BLACK_HOLE;
     }
-    else InitEllis(m,rayIn,e);
+    else
+    {
+        // The near-side chart only covers areal radii >= b. Camera/object
+        // traversal needs its own signed-distance state; do not invent a
+        // trajectory from a world point inside the excised sphere.
+        if(length(rayIn.position-m.centerRadius.xyz)<m.centerRadius.w-1e-5)
+            return GEODISC_UNRESOLVED;
+        InitEllis(m,rayIn,e);
+    }
     float3 oldPos=rayIn.position;
     [loop] for(int i=0;i<(int)m.settings.z;i++)
     {
@@ -256,7 +266,7 @@ uint MarchExoticMetric(int index, ray rayIn, out ray rayOut, out HitInfo hitOut)
             nextPos=EllisPosition(m,e);
             nextDir=EllisDirection(m,e);
         }
-        if(bad3(nextPos)||bad3(nextDir)) return GEODISC_UNRESOLVED;
+        if(any(isnan(nextPos))||any(isinf(nextPos))||any(isnan(nextDir))||any(isinf(nextDir))) return GEODISC_UNRESOLVED;
         // Only the near-side scene currently has a BVH. Clip the segment at
         // the throat when changing sheets; never intersect near-side objects
         // against the mirrored coordinates of a far-side ray.
