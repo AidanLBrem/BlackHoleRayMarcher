@@ -88,7 +88,7 @@ bool RayEntersSOI(float3 origin, float3 dir, float tMax, out float tEntry)
             tEntry  = t;
         }
     }
-    return false;
+    return tEntry < tMax;
 }
 HitInfo checkMeshCollisions(ray r, float worldTMax, bool findClosestCollisionOnly)
 {
