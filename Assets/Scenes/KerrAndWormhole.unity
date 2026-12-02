@@ -102,6 +102,10 @@ MonoBehaviour:
   spin: 0.9
   observerRadius: 14
   throatDistance: 2.4
+  logThroatRate: 0
+  logShellRate: 0
+  shellDistance: 1
+  lightSpeed: 100
 --- !u!114 &330585548
 MonoBehaviour:
   m_ObjectHideFlags: 0
