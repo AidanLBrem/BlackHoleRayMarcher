@@ -94,6 +94,19 @@ public class TimeDilationDisplay : MonoBehaviour
             return;
         }
 
+        var flight = observer.GetComponent<FlyCamera>();
+        if (flight != null && flight.metricAwareFlight)
+        {
+            string region = flight.HasWormholeState
+                ? flight.CurrentWormhole.name + (flight.FarSide ? " (far side)" : " (near side)")
+                : "Exterior";
+            double rateMoving = flight.CurrentLapse / flight.Gamma;
+            label.text = $"{region} | Radial stretch: {flight.CurrentStretch:G5}x\n" +
+                $"Clock: {rateMoving:G5} ship s / distant s | Gamma: {flight.Gamma:F3}\n" +
+                $"Ship: {flight.ShipSeconds:F2} s | Distant: {flight.DistantSeconds:F2} s";
+            return;
+        }
+
         if (!TryGetClockRate(observer.transform.position, out float rate, out string source, out string reason))
         {
             label.text = $"Time dilation: {source}\n{reason}";
