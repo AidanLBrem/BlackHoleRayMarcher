@@ -10,6 +10,7 @@ struct ExoticMetric
     float4 rotation;     // local -> world quaternion
     float4 profile;      // Kerr spin or Ellis log throat, log shell, shell distance
     float4 settings;     // metric type, SOI in units of radius, step budget, reserved
+    float4 geometry;     // Ellis exponent, log throat stretch, log shell stretch, stretch extent
 };
 StructuredBuffer<ExoticMetric> exoticMetrics;
 int numExoticMetrics;
@@ -173,28 +174,70 @@ bool StepKerr(inout KerrState k)
     return !captured;
 }
 
-// Ellis metric ds²=-N(l)²dt²+dl²+(l²+b²)dOmega².
-// x=atan(l/b) preserves the signed proper-distance chart across the throat.
+// Generalized wormhole in units of the throat radius b:
+// ds²/b² = -N(q)² dt² + S(q)² dq² + R(q)² dOmega²,
+// R=(1+|q|^p)^(1/p). x=atan(q) retains the signed two-sheet chart.
+// Let v=NS*dq/dlambda/E, B=L/E, and choose dx/ds=v.
+// Null constraint: v² + (BN/R)² = 1.
+// dv/ds = (BN/R)² (1+q²) (R'/R - N'/N)
+// dphi/ds = B*N*S*(1+q²)/R².
+// The original Ellis equations are recovered for p=2 and S=1.
 struct EllisState
 {
     float x, v, impact, phi;
     float3 n, tangent;
 };
-float2 EllisProfile(ExoticMetric m, float l)
+
+// Returns profile value and derivative of its natural logarithm w.r.t. q.
+float2 WormholeProfile(float q,float logThroat,float logShell,float extent)
 {
-    float depth = abs(l)/m.profile.z;
-    if (depth >= 2.0) return float2(1,0);
-    float start = depth < 1.0 ? m.profile.x : m.profile.y;
-    float end = depth < 1.0 ? m.profile.y : 0.0;
-    float t = depth < 1.0 ? depth : depth-1.0;
-    float logN = lerp(start,end,t*t*(3.0-2.0*t));
-    float slope = 2.302585093*(end-start)*6.0*t*(1.0-t)*sign(l)/m.profile.z;
-    return float2(pow(10.0,logN),slope);
+    float depth=abs(q)/extent;
+    if(depth>=2.0) return float2(1,0);
+    float start=depth<1.0?logThroat:logShell;
+    float end=depth<1.0?logShell:0.0;
+    float t=depth<1.0?depth:depth-1.0;
+    float logValue=lerp(start,end,t*t*(3.0-2.0*t));
+    float slope=2.302585093*(end-start)*6.0*t*(1.0-t)*sign(q)/extent;
+    return float2(pow(10.0,logValue),slope);
 }
-float EllisForce(EllisState e,float x,float2 profile)
+float2 EllisProfile(ExoticMetric m,float q)
 {
-    float bn=e.impact*profile.x;
-    return bn*bn*(sin(x)*cos(x)-profile.y);
+    return WormholeProfile(q,m.profile.x,m.profile.y,m.profile.z);
+}
+float2 EllisStretch(ExoticMetric m,float q)
+{
+    return WormholeProfile(q,m.geometry.y,m.geometry.z,m.geometry.w);
+}
+// Returns R and d(log R)/dq. Scaled powers avoid overflow for large p or q.
+float2 EllisRadius(ExoticMetric m,float q)
+{
+    float p=m.geometry.x;
+    float a=abs(q);
+    if(a<=1.0)
+    {
+        float z=pow(a,p);
+        return float2(pow(1.0+z,1.0/p),sign(q)*pow(a,p-1.0)/(1.0+z));
+    }
+    float inv=1.0/a;
+    float z=pow(inv,p);
+    return float2(a*pow(1.0+z,1.0/p),sign(q)*inv/(1.0+z));
+}
+float EllisCoordinate(ExoticMetric m,float radius)
+{
+    float r=max(1.0,radius);
+    float p=m.geometry.x;
+    return r*pow(max(0.0,1.0-pow(r,-p)),1.0/p);
+}
+float2 EllisRates(ExoticMetric m,EllisState e,float x)
+{
+    float q=tan(x);
+    float qFactor=1.0+q*q;
+    float2 radius=EllisRadius(m,q);
+    float2 lapse=EllisProfile(m,q);
+    float stretch=EllisStretch(m,q).x;
+    float ratio=e.impact*lapse.x/radius.x;
+    return float2(ratio*ratio*qFactor*(radius.y-lapse.y),
+                  ratio*stretch*qFactor/radius.x);
 }
 void InitEllis(ExoticMetric m,ray r,out EllisState e)
 {
@@ -202,17 +245,20 @@ void InitEllis(ExoticMetric m,ray r,out EllisState e)
     float3 local=MetricLocal(m,r.position-m.centerRadius.xyz)/m.centerRadius.w;
     float radius=length(local);
     e.n=safeNormalize(local);
-    float l=sqrt(max(radius*radius-1.0,0.0));
+    float q=EllisCoordinate(m,radius);
     float3 d=MetricLocal(m,normalize(r.direction));
     float radial=dot(d,e.n);
     float3 tangential=d-radial*e.n;
     float transverse=length(tangential);
     e.tangent=transverse>1e-7?tangential/transverse:float3(0,0,0);
-    // Convert areal-coordinate tangent into proper radial velocity.
-    float2 physical=normalize(float2(radial*max(radius,1.0)/max(l,1e-4),transverse));
-    e.x=atan(l);
+    float2 shape=EllisRadius(m,q);
+    float stretch=EllisStretch(m,q).x;
+    // Convert an areal-chart direction to a local orthonormal direction.
+    // Near the coordinate-degenerate throat use a finite derivative floor.
+    float2 physical=normalize(float2(radial*stretch/max(shape.x*shape.y,1e-6),transverse));
+    e.x=atan(q);
     e.v=physical.x;
-    e.impact=sqrt(1.0+l*l)*physical.y/EllisProfile(m,l).x;
+    e.impact=shape.x*physical.y/EllisProfile(m,q).x;
 }
 float3 EllisRadial(EllisState e)
 {
@@ -220,29 +266,45 @@ float3 EllisRadial(EllisState e)
 }
 float3 EllisPosition(ExoticMetric m,EllisState e)
 {
-    return m.centerRadius.xyz+m.centerRadius.w*RotateMetric(m.rotation,EllisRadial(e)/cos(e.x));
+    return m.centerRadius.xyz+m.centerRadius.w*RotateMetric(m.rotation,EllisRadial(e)*EllisRadius(m,tan(e.x)).x);
 }
 float3 EllisDirection(ExoticMetric m,EllisState e)
 {
     float3 n=EllisRadial(e);
     float3 tangent=-e.n*sin(e.phi)+e.tangent*cos(e.phi);
-    float l=tan(e.x);
-    float angular=e.impact*EllisProfile(m,l).x;
-    return RotateMetric(m.rotation,safeNormalize(n*l*e.v+tangent*angular));
+    float q=tan(e.x);
+    float2 shape=EllisRadius(m,q);
+    float angular=e.impact*EllisProfile(m,q).x*EllisStretch(m,q).x/shape.x;
+    float radial=shape.x*shape.y*e.v;
+    // Exactly at the throat a radial chart tangent vanishes. Preserve the
+    // sign of the emerging ray rather than using an unrelated fallback axis.
+    if(abs(radial)+abs(angular)<1e-12) radial=sign(q)*e.v;
+    if(abs(radial)+abs(angular)<1e-12) radial=-1.0;
+    return RotateMetric(m.rotation,safeNormalize(n*radial+tangent*angular));
 }
 void StepEllis(ExoticMetric m,inout EllisState e)
 {
-    float l=tan(e.x);
-    float2 profile=EllisProfile(m,l);
-    float h=0.035/max(1.0,e.impact*profile.x);
-    if(abs(l)<2.0*m.profile.z+0.5 && any(m.profile.xy!=0.0))
-        h=min(h,0.06/((1.0+l*l)*(1.0/m.profile.z+abs(profile.y))*max(1.0,e.impact*profile.x)));
-    // Keep finite world-space collision chords in the compactified outer chart.
+    float q=tan(e.x);
+    float qFactor=1.0+q*q;
+    float2 rates=EllisRates(m,e,e.x);
+    float h=0.035/max(1.0,abs(rates.y));
+    float2 lapse=EllisProfile(m,q);
+    float2 stretch=EllisStretch(m,q);
+    float extent=max(m.profile.z,m.geometry.w);
+    if(abs(q)<2.0*extent+0.5)
+    {
+        // Resolve profile changes, narrow shape transitions, and turning points.
+        float gradient=abs(lapse.y)+abs(stretch.y);
+        h=min(h,0.06/(qFactor*(1.0/extent+gradient)*max(1.0,abs(e.v))));
+        h=min(h,0.07/sqrt(max(1.0,abs(rates.x))));
+        if(m.geometry.x>2.0)
+            h=min(h,0.12/(m.geometry.x*qFactor));
+    }
     h=min(h,0.04*(1.570796327-abs(e.x))/max(abs(e.v),1e-5));
-    float halfV=e.v+0.5*h*EllisForce(e,e.x,profile);
+    float halfV=e.v+0.5*h*rates.x;
     e.x=clamp(e.x+h*halfV,-1.570795,1.570795);
-    float2 nextProfile=EllisProfile(m,tan(e.x));
-    e.v=halfV+0.5*h*EllisForce(e,e.x,nextProfile);
-    e.phi+=0.5*h*e.impact*(profile.x+nextProfile.x);
+    float2 nextRates=EllisRates(m,e,e.x);
+    e.v=halfV+0.5*h*nextRates.x;
+    e.phi+=0.5*h*(rates.y+nextRates.y);
 }
 #endif
