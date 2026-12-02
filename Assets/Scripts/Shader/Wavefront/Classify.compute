@@ -249,7 +249,7 @@ uint MarchExoticMetric(int index, ray rayIn, bool localObserver, out ray rayOut,
         // trajectory from a world point inside the excised sphere.
         if(!localObserver && length(rayIn.position-m.centerRadius.xyz)<m.centerRadius.w-1e-5)
             return GEODISC_UNRESOLVED;
-        InitEllis(m,rayIn,localObserver,observerSignedQ,e);
+        InitEllis(m,rayIn,localObserver,observerSignedQ,observerFarSide != 0,e);
     }
     float3 oldPos=rayIn.position;
     [loop] for(int i=0;i<(int)m.settings.z;i++)
