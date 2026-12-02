@@ -97,7 +97,7 @@ public partial class RayTracingManagerWavefront : MonoBehaviour
     // ─── Black Hole ────────────────────────────────────────────────────────────
     [Header("Black Hole")]
     public float blackHoleSOIStepSize       = 0.01f;
-    public int   emergencyBreakMaxSteps      = 1000;
+    public int   emergencyBreakMaxSteps      = 10000;
     public int   marchStepsCount;
     public bool  enable_lensing              = true;
     public float bendStrength                = 1.0f;
