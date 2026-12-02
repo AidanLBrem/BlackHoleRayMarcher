@@ -77,8 +77,8 @@ public class TimeDilationDisplay : MonoBehaviour
                 reason = "Outside valid near-side chart";
                 return false;
             }
-            double l = System.Math.Sqrt(System.Math.Max(0.0, r*r-1.0));
-            float lapse = (float)WormholeClocks.Lapse(l, Mathf.Clamp(hole.shellDistance, 0.25f, 5f),
+            double l = hole.NearSideCoordinate(r * hole.ThroatRadius);
+            float lapse = (float)WormholeClocks.Lapse(l, hole.LapseShellDistance,
                 hole.logThroatRate, hole.logShellRate);
             SelectRate(lapse, hole.name + " (stationary)", ref rate, ref source);
         }
