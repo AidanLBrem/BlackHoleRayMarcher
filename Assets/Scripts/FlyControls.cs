@@ -175,6 +175,8 @@ public class FlyCamera : MonoBehaviour {
                 // A small bounded step prevents jumping through the SOI.
                 double h = System.Math.Min(remaining,0.01);
                 Vector3 chartVelocity = ExteriorVelocity(transform.position,out double lapse,out double radialStretch,out string region,out bool valid);
+                // Limit large coordinate drift near a horizon.
+                h = System.Math.Min(h,0.05/System.Math.Max(1e-8,chartVelocity.magnitude));
                 Vector3 displacement = chartVelocity*(float)h;
                 float distance = displacement.magnitude;
                 if (distance > 1e-8f)
@@ -303,7 +305,7 @@ public class FlyCamera : MonoBehaviour {
 		// Physics
 		velocity = Vector3.Lerp( velocity, Vector3.zero, dampingCoefficient * Time.deltaTime );
 		if (metricAwareFlight) AdvanceMetric(Time.deltaTime);
-		else transform.position += velocity * Time.deltaTime;
+		else { CurrentWormhole = null; hasLastPosition = false; transform.position += velocity * Time.deltaTime; }
 	}
 
 	void UpdateInput() {
