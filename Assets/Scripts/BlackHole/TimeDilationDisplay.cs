@@ -94,6 +94,15 @@ public class TimeDilationDisplay : MonoBehaviour
             return;
         }
 
+        var flight = observer.GetComponent<RelativisticFlight>();
+        if (flight != null && flight.isActiveAndEnabled)
+        {
+            label.text = $"Time dilation: {flight.MetricName} ({(flight.FarSide ? "far" : "near")} side)\n" +
+                $"{flight.ClockRate:G5} ship s / distant s | Stretch {flight.RadialStretch:G4}x | Speed {flight.LocalSpeed:F2}\n" +
+                $"Ship {flight.ShipSeconds:F2} s | Distant {flight.DistantSeconds:F2} s";
+            return;
+        }
+
         if (!TryGetClockRate(observer.transform.position, out float rate, out string source, out string reason))
         {
             label.text = $"Time dilation: {source}\n{reason}";
