@@ -8,6 +8,10 @@ public class FlyCamera : MonoBehaviour {
 	public float dampingCoefficient = 5; // how quickly you break to a halt after you stop your input
 	public bool focusOnEnable = true; // whether or not to focus and lock cursor immediately on enable
 
+	public bool focusOnClick = true; // allow scenes with interactive HUDs to handle focus themselves
+
+	public void Focus() => Focused = true;
+
 	Vector3 velocity; // current velocity
 
 	static bool Focused {
@@ -28,7 +32,7 @@ public class FlyCamera : MonoBehaviour {
 		// Input
 		if( Focused )
 			UpdateInput();
-		else if( Input.GetMouseButtonDown( 0 ) )
+		else if( focusOnClick && Input.GetMouseButtonDown( 0 ) )
 			Focused = true;
 
 		// Physics
