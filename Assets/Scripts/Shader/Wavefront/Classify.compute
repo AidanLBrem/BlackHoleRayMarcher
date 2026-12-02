@@ -246,7 +246,7 @@ uint MarchExoticMetric(int index, ray rayIn, out ray rayOut, out HitInfo hitOut,
         // The near-side chart only covers areal radii >= b. Camera/object
         // traversal needs its own signed-distance state; do not invent a
         // trajectory from a world point inside the excised sphere.
-        if(length(rayIn.position-m.centerRadius.xyz)<m.centerRadius.w-1e-5)
+        if(!observerStart && length(rayIn.position-m.centerRadius.xyz)<m.centerRadius.w-1e-5)
             return GEODISC_UNRESOLVED;
         if(observerStart) InitEllisObserver(m,rayIn,observerWormholeQ,observerWormholeRadial,e);
         else InitEllis(m,rayIn,e);
