@@ -31,7 +31,47 @@ public sealed class SpacetimeComparison : MonoBehaviour
     private readonly SkyView kerr = new SkyView();
     private readonly SkyView wormhole = new SkyView();
     private FlyCamera flyCamera;
-    private Vector3 kerrCenter;
+    [SerializeField] private Transform kerrObject;
+    [SerializeField] private Transform wormholeObject;
+    [SerializeField, Min(0.01f)] private float kerrSize = 1f;
+    [SerializeField, Min(0.01f)] private float wormholeSize = 1f;
+    private Vector3 kerrCenter => kerrObject.position;
+    private float KerrSize => Mathf.Max(0.01f, kerrSize * Mathf.Abs(kerrObject.lossyScale.x));
+    private float WormholeSize => Mathf.Max(0.01f, wormholeSize * Mathf.Abs(wormholeObject.lossyScale.x));
+    private Vector3 lastWormholeCenter;
+    private float lastWormholeSize;
+
+    private Transform MakeObject(string objectName, Vector3 position)
+    {
+        var obj = new GameObject(objectName);
+        obj.transform.position = position;
+        return obj.transform;
+    }
+
+    private void ResetWormholeObserver()
+    {
+        Vector3 offset = transform.position - wormholeObject.position;
+        float radius = offset.magnitude / WormholeSize;
+        wormholeRadial = radius > 0.0001f ? offset.normalized : -transform.forward;
+        throatDistance = Mathf.Sqrt(Mathf.Max(0f, radius * radius - 1f));
+        wormholeFrame = Quaternion.identity;
+        lastWormholeCenter = wormholeObject.position;
+        lastWormholeSize = WormholeSize;
+    }
+
+    private void OnDrawGizmos()
+    {
+        if (kerrObject != null)
+        {
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawWireSphere(kerrObject.position, KerrSize * (1f + Mathf.Sqrt(Mathf.Max(0f, 1f - spin * spin))));
+        }
+        if (wormholeObject != null)
+        {
+            Gizmos.color = Color.cyan;
+            Gizmos.DrawWireSphere(wormholeObject.position, WormholeSize);
+        }
+    }
     private Vector3 previousPosition;
     private Vector3 wormholeRadial = Vector3.back;
     private Quaternion wormholeFrame = Quaternion.identity;
@@ -43,13 +83,19 @@ public sealed class SpacetimeComparison : MonoBehaviour
         spin = Mathf.Clamp(spin, -1f, 1f);
         flyCamera = GetComponent<FlyCamera>();
         previousPosition = transform.position;
-        kerrCenter = transform.position + transform.forward * observerRadius;
-        wormholeRadial = -transform.forward;
+        if (kerrObject == null) kerrObject = MakeObject("Kerr Black Hole", transform.position + transform.forward * observerRadius);
+        if (wormholeObject == null) wormholeObject = MakeObject("Ellis Wormhole", transform.position + transform.forward * Mathf.Sqrt(1f + throatDistance * throatDistance));
+        ResetWormholeObserver();
     }
 
     private void LateUpdate()
     {
-        Vector3 travel = transform.position - previousPosition;
+        if (lastWormholeCenter != wormholeObject.position || lastWormholeSize != WormholeSize)
+        {
+            ResetWormholeObserver();
+            previousPosition = transform.position;
+        }
+        Vector3 travel = (transform.position - previousPosition) / WormholeSize;
         previousPosition = transform.position;
         // Integrate proper displacement in the Ellis spatial metric. Substeps keep
         // lateral motion smooth during a sprint across a throat of unit radius.
@@ -122,7 +168,7 @@ public sealed class SpacetimeComparison : MonoBehaviour
         GUI.BeginGroup(panel);
         float w = panel.width;
         GUI.Label(new Rect(0, 0, w, 28), isKerr ? "Kerr black hole" : "Ellis wormhole", title);
-        float viewHeight = Mathf.Max(1f, panel.height - (isKerr ? 165f : 282f));
+        float viewHeight = Mathf.Max(1f, panel.height - (isKerr ? 189f : 306f));
         Rect image = new Rect(0, 32, w, viewHeight);
         if (Event.current.type == EventType.MouseDown && Event.current.button == 0 &&
             image.Contains(Event.current.mousePosition) && flyCamera != null)
@@ -142,14 +188,15 @@ public sealed class SpacetimeComparison : MonoBehaviour
             if (selected != position)
                 spin = (float)(Mathf.Sign(selected) * (1.0 - System.Math.Pow(10.0, -4.0*Mathf.Abs(selected))) / scale);
             kerrStepLimit = StepSlider(w, y + 90, kerrStepLimit);
-            Vector3 offset = transform.position - kerrCenter;
-            float r = offset.magnitude;
-            Vector3 radial = r > 0f ? offset / r : -transform.forward;
+            kerrSize = SizeSlider(w, y + 114, kerrSize);
+            Vector3 offset = Quaternion.Inverse(kerrObject.rotation) * (transform.position - kerrCenter);
+            float r = offset.magnitude / KerrSize;
+            Vector3 radial = r > 0f ? offset.normalized : Quaternion.Inverse(kerrObject.rotation) * -transform.forward;
             float adjusted = Slider(w, y + 24, $"Radius  {r:F1} M", r, 0f, Mathf.Max(18f, r));
             if (adjusted != r)
             {
                 r = adjusted;
-                kerrCenter = transform.position - radial * r;
+                kerrObject.position = transform.position - kerrObject.rotation * radial * (r * KerrSize);
             }
             if (GUI.Button(new Rect(w - 150, y + 53, 70, 24), "Flip spin")) spin = -spin;
             if (GUI.Button(new Rect(w - 74, y + 53, 74, 24), "Zero spin")) spin = 0f;
@@ -165,7 +212,7 @@ public sealed class SpacetimeComparison : MonoBehaviour
                 clock = $"{Mathf.Sqrt(sigma*delta/A):F4} local s / distant s";
             }
             GUI.Label(new Rect(0, y + 51, w - 152, 44), $"Clock (ZAMO)\n{clock}", readout);
-            kerr.Draw(image, spin, r, true, radial, transform.rotation, kerrStepLimit);
+            kerr.Draw(image, spin, r, true, radial, Quaternion.Inverse(kerrObject.rotation) * transform.rotation, kerrStepLimit);
         }
         else
         {
@@ -193,10 +240,18 @@ public sealed class SpacetimeComparison : MonoBehaviour
             if (GUI.Button(new Rect(0, y + 195, third, 22), "At throat")) throatDistance = 0f;
             GUI.Label(new Rect(third + 4, y + 195, w - third - 4, 23), "Gray: no escape resolved", readout);
             wormholeStepLimit = StepSlider(w, y + 220, wormholeStepLimit);
-            wormhole.Draw(image, throatDistance, 0f, false, wormholeRadial, wormholeFrame * transform.rotation,
+            wormholeSize = SizeSlider(w, y + 244, wormholeSize);
+            wormhole.Draw(image, throatDistance, 0f, false, Quaternion.Inverse(wormholeObject.rotation) * wormholeRadial, Quaternion.Inverse(wormholeObject.rotation) * wormholeFrame * transform.rotation,
                           wormholeStepLimit, new Vector3(logThroatRate, logShellRate, shellDistance));
         }
         GUI.EndGroup();
+    }
+
+    private float SizeSlider(float width, float y, float size)
+    {
+        float log = Mathf.Log10(Mathf.Max(0.01f, size));
+        float selected = Slider(width, y, $"Size  {size:F3}", log, Mathf.Min(-2f, log), Mathf.Max(2f, log));
+        return selected == log ? size : Mathf.Pow(10f, selected);
     }
 
     private int StepSlider(float width, float y, int steps)
