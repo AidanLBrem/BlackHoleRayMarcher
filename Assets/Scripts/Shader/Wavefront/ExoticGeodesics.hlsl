@@ -239,7 +239,7 @@ float2 EllisRates(ExoticMetric m,EllisState e,float x)
     return float2(ratio*ratio*qFactor*(radius.y-lapse.y),
                   ratio*stretch*qFactor/radius.x);
 }
-void InitEllis(ExoticMetric m,ray r,bool localObserver,float observerQ,out EllisState e)
+void InitEllis(ExoticMetric m,ray r,bool localObserver,float observerQ,bool observerFar,out EllisState e)
 {
     e=(EllisState)0;
     float3 local=MetricLocal(m,r.position-m.centerRadius.xyz)/m.centerRadius.w;
@@ -255,7 +255,7 @@ void InitEllis(ExoticMetric m,ray r,bool localObserver,float observerQ,out Ellis
     float stretch=EllisStretch(m,q).x;
     // Convert an areal-chart direction to a local orthonormal direction.
     // Near the coordinate-degenerate throat use a finite derivative floor.
-    float2 physical=localObserver ? normalize(float2(radial*(q<0.0?-1.0:1.0),transverse)) : normalize(float2(radial*stretch/max(shape.x*shape.y,1e-6),transverse));
+    float2 physical=localObserver ? normalize(float2(radial*(observerFar?-1.0:1.0),transverse)) : normalize(float2(radial*stretch/max(shape.x*shape.y,1e-6),transverse));
     e.x=atan(q);
     e.v=physical.x;
     e.impact=shape.x*physical.y/EllisProfile(m,q).x;
