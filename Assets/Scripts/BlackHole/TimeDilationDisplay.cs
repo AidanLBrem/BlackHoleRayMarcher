@@ -99,7 +99,8 @@ public class TimeDilationDisplay : MonoBehaviour
         {
             label.text = $"Time dilation: {flight.MetricName} ({(flight.FarSide ? "far" : "near")} side)\n" +
                 $"{flight.ClockRate:G5} ship s / distant s | Stretch {flight.RadialStretch:G4}x | Speed {flight.LocalSpeed:F2}\n" +
-                $"Ship {flight.ShipSeconds:F2} s | Distant {flight.DistantSeconds:F2} s";
+                $"Ship {flight.ShipSeconds:F2} s | Distant {flight.DistantSeconds:F2} s" +
+                (flight.StepBudgetExhausted ? " | Substep limit" : "");
             return;
         }
 
