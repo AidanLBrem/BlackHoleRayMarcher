@@ -13,6 +13,7 @@ public class FlyCamera : MonoBehaviour {
 	public void Focus() => Focused = true;
 
 	Vector3 velocity; // current velocity
+	RelativisticFlight relativisticFlight;
 
 	static bool Focused {
 		get => Cursor.lockState == CursorLockMode.Locked;
@@ -23,6 +24,7 @@ public class FlyCamera : MonoBehaviour {
 	}
 
 	void OnEnable() {
+		relativisticFlight = GetComponent<RelativisticFlight>();
 		if( focusOnEnable ) Focused = true;
 	}
 
@@ -36,8 +38,11 @@ public class FlyCamera : MonoBehaviour {
 			Focused = true;
 
 		// Physics
-		velocity = Vector3.Lerp( velocity, Vector3.zero, dampingCoefficient * Time.deltaTime );
-		transform.position += velocity * Time.deltaTime;
+		if (relativisticFlight == null || !relativisticFlight.isActiveAndEnabled || !relativisticFlight.freeFall)
+			velocity = Vector3.Lerp( velocity, Vector3.zero, dampingCoefficient * Time.deltaTime );
+		if (relativisticFlight != null && relativisticFlight.isActiveAndEnabled)
+			relativisticFlight.Advance(ref velocity, Time.deltaTime);
+		else transform.position += velocity * Time.deltaTime;
 	}
 
 	void UpdateInput() {
