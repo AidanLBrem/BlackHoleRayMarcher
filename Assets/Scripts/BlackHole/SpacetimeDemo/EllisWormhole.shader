@@ -14,6 +14,26 @@ Shader "BlackHoleRayMarcher/Demo/Ellis Wormhole"
 
             float _ObserverDistance; // Signed proper distance, in throat radii b.
             float _Aspect;
+            float3 _Profile; // log10 lapse at throat, log10 lapse at shell, shell distance
+
+            // Cubic interpolation in log lapse; both ends approach exactly N = 1.
+            float2 LapseAndLogSlope(float l)
+            {
+                float depth = abs(l)/_Profile.z;
+                if (depth >= 2.0) return float2(1, 0);
+                float start = depth < 1.0 ? _Profile.x : _Profile.y;
+                float end = depth < 1.0 ? _Profile.y : 0.0;
+                float t = depth < 1.0 ? depth : depth - 1.0;
+                float logN = lerp(start, end, t*t*(3.0-2.0*t));
+                float slope = 2.302585093*(end-start)*6.0*t*(1.0-t)*sign(l)/_Profile.z;
+                return float2(pow(10.0, logN), slope);
+            }
+
+            float RadialForce(float x, float impact, float2 profile)
+            {
+                float bn = impact * profile.x;
+                return bn*bn*(sin(x)*cos(x) - profile.y);
+            }
             float4x4 _ViewRotation;
             float3 _ObserverRadial;
 
@@ -29,32 +49,37 @@ Shader "BlackHoleRayMarcher/Demo/Ellis Wormhole"
                 float transverse = length(tangent);
                 tangent /= max(transverse, 1e-8);
 
-                // Ellis metric: ds² = -dt² + dl² + (l² + b²) dOmega², b = 1.
-                // Compactify both infinities with x = atan(l), and reparameterize
-                // the ray by dt/ds = 1+l². Then x' = v, v' = B² sin(x)cos(x),
-                // and phi' = B, where B is the conserved impact parameter.
+                // ds² = -N(l)²dt² + dl² + (1+l²)dOmega². In x=atan(l),
+                // v²=1-(B*N*cos(x))² and phi'=B*N. Differentiate to get RadialForce.
                 float l = _ObserverDistance;
-                float B = sqrt(1.0 + l*l) * transverse;
+                float2 profile = LapseAndLogSlope(l);
+                float B = sqrt(1.0 + l*l) * transverse / profile.x;
                 float x = atan(l);
                 float v = radialSpeed;
                 float phi = 0.0;
-                float h = 0.055 / max(1.0, B);
                 const float infinityAngle = 1.570796327;
 
-                [loop] for (int i = 0; i < 384; i++)
+                [loop] for (int i = 0; i < 768; i++)
                 {
-                    float halfV = v + 0.5*h*B*B*sin(x)*cos(x);
+                    float h = 0.045 / max(1.0, B*profile.x);
+                    // Resolve the log-lapse gradient in proper distance, especially at a slow shell.
+                    if (abs(l) < 2.0*_Profile.z + 0.5 && any(_Profile.xy != 0.0))
+                        h = min(h, 0.08 / ((1.0+l*l)*(1.0/_Profile.z + abs(profile.y))*max(1.0, B*profile.x)));
+                    float halfV = v + 0.5*h*RadialForce(x, B, profile);
                     float nextX = x + h*halfV;
                     if (abs(nextX) >= infinityAngle)
                     {
                         float fraction = (sign(nextX)*infinityAngle - x) / (nextX - x);
-                        phi += fraction*h*B;
+                        phi += fraction*h*B*profile.x;
                         float3 skyDir = n*cos(phi) + tangent*sin(phi);
                         return float4(CelestialSky(skyDir, nextX < 0.0), 1.0);
                     }
                     x = nextX;
-                    v = halfV + 0.5*h*B*B*sin(x)*cos(x);
-                    phi += h*B;
+                    l = tan(x);
+                    float2 nextProfile = LapseAndLogSlope(l);
+                    v = halfV + 0.5*h*RadialForce(x, B, nextProfile);
+                    phi += 0.5*h*B*(profile.x + nextProfile.x);
+                    profile = nextProfile;
                 }
                 // Unresolved near-critical rays circling the throat.
                 return float4(0.12, 0.13, 0.15, 1.0);
