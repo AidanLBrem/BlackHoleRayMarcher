@@ -291,11 +291,12 @@ void StepEllis(ExoticMetric m,inout EllisState e)
     float2 lapse=EllisProfile(m,q);
     float2 stretch=EllisStretch(m,q);
     float extent=max(m.profile.z,m.geometry.w);
+    float minExtent=min(m.profile.z,m.geometry.w);
     if(abs(q)<2.0*extent+0.5)
     {
         // Resolve profile changes, narrow shape transitions, and turning points.
         float gradient=abs(lapse.y)+abs(stretch.y);
-        h=min(h,0.06/(qFactor*(1.0/extent+gradient)*max(1.0,abs(e.v))));
+        h=min(h,0.06/(qFactor*(1.0/minExtent+gradient)*max(1.0,abs(e.v))));
         h=min(h,0.07/sqrt(max(1.0,abs(rates.x))));
         if(m.geometry.x>2.0)
             h=min(h,0.12/(m.geometry.x*qFactor));
