@@ -92,6 +92,9 @@ public partial class RayTracingManagerWavefront
         public Vector4 profile;
         public Vector4 settings;
     }
+    [Header("Exotic spacetime")]
+    public bool useSpacetimeSky;
+    private bool previousSpacetimeSky;
     private ComputeBuffer exoticMetricBuffer;
     private ExoticMetric[] previousMetrics = Array.Empty<ExoticMetric>();
 
@@ -130,12 +133,14 @@ public partial class RayTracingManagerWavefront
         bool changed = previousMetrics.Length != metrics.Length;
         for (int i = 0; !changed && i < count; i++)
             changed = !previousMetrics[i].Equals(metrics[i]);
-        if (changed) numRenderedFrames = 0;
+        if (changed || previousSpacetimeSky != useSpacetimeSky) numRenderedFrames = 0;
+        previousSpacetimeSky = useSpacetimeSky;
         previousMetrics = metrics;
         if (classifyCompute == null) return;
         ShaderHelper.UploadStructuredBuffer(ref exoticMetricBuffer, count == 0 ? new ExoticMetric[1] : metrics);
         classifyCompute.SetBuffer(0, "exoticMetrics", exoticMetricBuffer);
         classifyCompute.SetInt("numExoticMetrics", count);
+        classifyCompute.SetInt("useSpacetimeSky", useSpacetimeSky ? 1 : 0);
     }
 
     void allocateBlackHoleBuffer()
